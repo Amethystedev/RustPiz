@@ -6,6 +6,9 @@
 > Le rôle de l'humain s'est limité à décrire les besoins, tester l'application
 > sous Windows et valider (ou non) chaque version.
 
+> ✅ **État : tout fonctionne.** La v0.8.1 a été essayée sous Windows 11 et
+> validée, y compris la mise à jour automatique.
+
 **RustPiz** (contraction de *Rust* et *Compiz*) est une application Windows native
 en **Rust** qui habille les fenêtres de Windows 11 d'effets modernes, le tout
 rendu par le GPU. Elle repose sur cinq grandes fonctionnalités :
@@ -86,7 +89,8 @@ S'il tourne encore, le second lancement ne fait rien.
 À partir de la v0.8.0, RustPiz consulte au démarrage la dernière release publiée
 sur [GitHub](https://github.com/Amethystedev/RustPiz/releases) et propose de
 l'installer si elle est **strictement plus récente**. Il ne revient jamais à une
-version antérieure. Cette fonction n'a pas encore été essayée sous Windows.
+version antérieure. Cette fonction a été essayée et validée sous Windows 11
+(v0.8.1).
 
 > ⚠️ **Accepter une mise à jour installe toujours RustPiz dans
 > `C:\scripts\RustPiz.exe`**, même si [Lancer au démarrage](#lancer-au-démarrage)
@@ -288,7 +292,7 @@ d'origine de chaque fenêtre est restauré exactement à la désactivation et à
 fermeture de l'application.
 
 <p align="center">
-  <img src="docs/captures/parametres-transparence.png" alt="Paramètres de la transparence" width="480">
+  <img src="docs/captures/parametres-transparence.png" alt="Paramètres de la transparence" width="720">
 </p>
 
 ### Section « Transparence »
@@ -333,7 +337,7 @@ Quand on **déplace une fenêtre** en glissant sa barre de titre, elle se défor
 un rebond amorti, façon [Jello](https://github.com/iamDecode/Jello) sur macOS.
 
 <p align="center">
-  <img src="docs/captures/parametres-jelly.png" alt="Paramètres du Jelly" width="480">
+  <img src="docs/captures/parametres-jelly.png" alt="Paramètres du Jelly" width="720">
 </p>
 
 ### Section « Jelly »
@@ -369,7 +373,7 @@ fermeture, avec le même effet dans les deux sens (l'ouverture est la fermeture
 jouée à l'envers).
 
 <p align="center">
-  <img src="docs/captures/parametres-effets.png" alt="Paramètres des effets d'ouverture et de fermeture avec la liste des effets" width="480">
+  <img src="docs/captures/parametres-effets.png" alt="Paramètres des effets d'ouverture et de fermeture avec la liste des effets" width="720">
 </p>
 
 ### Section « Effets Ouverture/Fermeture »
