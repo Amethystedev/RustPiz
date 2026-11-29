@@ -622,8 +622,8 @@ lancer_au_demarrage = false    # true : vérifié à chaque lancement, peut inst
                                # repasser à false à la main ne retire pas une entrée de démarrage existante
 # verifier_mises_a_jour = false  # retirer le « # » : plus de vérification des mises à jour (défaut : true)
 
-# Exclusions : à placer AVANT [raccourcis], sinon elles sont ignorées. Une liste
-# écrite ici REMPLACE la liste par défaut.
+# Exclusions : à placer AVANT [raccourcis]. Une liste écrite ici REMPLACE la
+# liste par défaut.
 # exclusions_classes = [ ... ]   # classes de fenêtres jamais modifiées
 # exclusions_processus = [ ... ] # processus jamais modifiés (ex. "monjeu.exe")
 
@@ -644,6 +644,13 @@ nom = "Bloc-notes translucide"
 processus = "notepad.exe"
 opacite = 85
 ```
+
+> **Fichiers créés par la v0.8.1 ou antérieure :** les listes d'exclusions y
+> sont placées sous `[raccourcis]`, et ces versions les ignorent. Depuis la
+> v0.8.2, leurs entrées sont lues et **ajoutées** aux listes en vigueur (sans
+> modifier le fichier). Retirer une entrée d'une liste placée à cet endroit ne
+> retire pas une exclusion par défaut : pour cela, déplacez la liste avant
+> `[raccourcis]`.
 
 > Le dossier de configuration est `%APPDATA%\RustPiz`. 
 

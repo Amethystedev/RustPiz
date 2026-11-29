@@ -283,24 +283,9 @@ mode_couleur = "systeme"
 # fait).
 lancer_au_demarrage = false
 
-# Vérification des mises à jour au démarrage (dernière version publiée sur
-# GitHub, proposée par une boîte Oui / Non ; activée par défaut). Pour la
-# désactiver, retirer le « # » de la ligne suivante.
-# verifier_mises_a_jour = false
-
-[raccourcis]
-# Format : Modificateurs+Touche. Modificateurs : Ctrl, Alt, Shift, Win.
-# Touches : A-Z, 0-9, F1-F24, Haut, Bas, Gauche, Droite, Espace, Echap,
-# Suppr, Insertion, Debut, Fin, PageHaut, PageBas, Tab.
-# Les raccourcis agissent sur la fenêtre située sous le curseur de la souris.
-
-# Active / désactive la transparence de la fenêtre sous le curseur.
-bascule = "Ctrl+Alt+T"
-# Augmente l'opacité de la fenêtre sous le curseur (+10 %).
-augmenter = "Ctrl+Alt+Haut"
-# Diminue l'opacité de la fenêtre sous le curseur (-10 %).
-diminuer = "Ctrl+Alt+Bas"
-
+# Exclusions : ces deux listes doivent rester AVANT la ligne [raccourcis].
+# Une liste écrite ici remplace la liste par défaut : gardez ses entrées.
+#
 # Noms de classes de fenêtres à ne jamais rendre transparentes
 # (barre des tâches, menu Démarrer, bureau, écran de verrouillage...).
 exclusions_classes = [
@@ -329,6 +314,24 @@ exclusions_processus = [
     "sihost.exe",
     "textinputhost.exe",
 ]
+
+# Vérification des mises à jour au démarrage (dernière version publiée sur
+# GitHub, proposée par une boîte Oui / Non ; activée par défaut). Pour la
+# désactiver, retirer le « # » de la ligne suivante.
+# verifier_mises_a_jour = false
+
+[raccourcis]
+# Format : Modificateurs+Touche. Modificateurs : Ctrl, Alt, Shift, Win.
+# Touches : A-Z, 0-9, F1-F24, Haut, Bas, Gauche, Droite, Espace, Echap,
+# Suppr, Insertion, Debut, Fin, PageHaut, PageBas, Tab.
+# Les raccourcis agissent sur la fenêtre située sous le curseur de la souris.
+
+# Active / désactive la transparence de la fenêtre sous le curseur.
+bascule = "Ctrl+Alt+T"
+# Augmente l'opacité de la fenêtre sous le curseur (+10 %).
+augmenter = "Ctrl+Alt+Haut"
+# Diminue l'opacité de la fenêtre sous le curseur (-10 %).
+diminuer = "Ctrl+Alt+Bas"
 
 # ==========================================================================
 # Profils automatiques (appliqués aux nouvelles fenêtres dès leur affichage).
@@ -437,7 +440,15 @@ pub fn charger() -> Config {
 
     let mut config = match fs::read_to_string(&chemin) {
         Ok(contenu) => match toml::from_str::<Config>(&contenu) {
-            Ok(config) => config,
+            Ok(mut config) => {
+                let ajoutees = recuperer_exclusions_mal_placees(&contenu, &mut config);
+                if ajoutees > 0 {
+                    logging::info(&format!(
+                        "Exclusions placées sous [raccourcis] prises en compte : {ajoutees} entrée(s) ajoutée(s)."
+                    ));
+                }
+                config
+            }
             Err(e) => {
                 logging::erreur(&format!(
                     "Configuration invalide dans {} : {}. Valeurs par défaut utilisées.",
@@ -459,6 +470,40 @@ pub fn charger() -> Config {
 
     config.valider();
     config
+}
+
+/// Jusqu'à la v0.8.1, le `config.toml` généré plaçait les listes
+/// d'exclusions sous `[raccourcis]`, où serde les ignorait. Pour les
+/// fichiers déjà écrits (jamais réécrits ici), leurs entrées sont AJOUTÉES
+/// aux listes en vigueur (celles de la racine, sinon les défauts) : une
+/// liste mal placée, éventuellement ancienne, ne peut donc retirer aucune
+/// protection. Les valeurs qui ne sont pas des textes sont ignorées, comme
+/// avant. Renvoie le nombre d'entrées ajoutées. Fonction pure.
+fn recuperer_exclusions_mal_placees(contenu: &str, config: &mut Config) -> usize {
+    let contenu = contenu.strip_prefix('\u{feff}').unwrap_or(contenu);
+    let Ok(racine) = toml::from_str::<toml::Table>(contenu) else {
+        return 0;
+    };
+    let Some(raccourcis) = racine.get("raccourcis").and_then(toml::Value::as_table) else {
+        return 0;
+    };
+    let mut ajoutees = 0;
+    for (cle, liste) in [
+        ("exclusions_classes", &mut config.exclusions_classes),
+        ("exclusions_processus", &mut config.exclusions_processus),
+    ] {
+        let Some(valeurs) = raccourcis.get(cle).and_then(toml::Value::as_array) else {
+            continue;
+        };
+        for valeur in valeurs.iter().filter_map(toml::Value::as_str) {
+            // Mêmes règles de comparaison (casse ignorée) qu'à l'application.
+            if !valeur.is_empty() && !liste.iter().any(|x| x.to_lowercase() == valeur.to_lowercase()) {
+                liste.push(valeur.to_string());
+                ajoutees += 1;
+            }
+        }
+    }
+    ajoutees
 }
 
 /// Met à jour (ou insère) des clés situées à la racine du TOML (avant le
@@ -992,6 +1037,79 @@ mod tests {
         assert_eq!(c.raccourcis.bascule, "Ctrl+Alt+T");
     }
 
+    /// Charge comme `charger` (sans le disque) : (config, entrées récupérées).
+    fn lire(src: &str) -> (Config, usize) {
+        let mut c: Config = toml::from_str(src.strip_prefix('\u{feff}').unwrap_or(src)).expect("parse");
+        let n = recuperer_exclusions_mal_placees(src, &mut c);
+        (c, n)
+    }
+
+    #[test]
+    fn toml_defaut_exclusions_a_la_racine() {
+        // Lecture sans les défauts de serde : les clés doivent être à la racine.
+        let t: toml::Table = toml::from_str(TOML_DEFAUT).expect("parse");
+        for (cle, attendu) in [
+            ("exclusions_classes", explorer::classes_exclues_defaut()),
+            ("exclusions_processus", explorer::processus_exclus_defaut()),
+        ] {
+            let lues: Vec<&str> = t[cle].as_array().expect(cle).iter().filter_map(|v| v.as_str()).collect();
+            assert_eq!(lues, attendu, "{cle}");
+            assert!(!t["raccourcis"].as_table().expect("raccourcis").contains_key(cle));
+        }
+        let (c, n) = lire(TOML_DEFAUT);
+        assert_eq!(n, 0);
+        assert_eq!(c.exclusions_processus, explorer::processus_exclus_defaut());
+    }
+
+    #[test]
+    fn exclusions_mal_placees_ajoutees_aux_defauts() {
+        // Ancien modèle : liste partielle sous [raccourcis], avec un ajout.
+        let src = "[raccourcis]\nbascule = \"Ctrl+Alt+T\"\nexclusions_processus = [\"MonJeu.exe\", \"LOCKAPP.EXE\"]\nexclusions_classes = [\"MaClasse\"]\n";
+        let (c, n) = lire(src);
+        assert_eq!(n, 2);
+        let mut processus = explorer::processus_exclus_defaut();
+        processus.push("MonJeu.exe".into());
+        let mut classes = explorer::classes_exclues_defaut();
+        classes.push("MaClasse".into());
+        assert_eq!(c.exclusions_processus, processus);
+        assert_eq!(c.exclusions_classes, classes);
+        assert_eq!(c.raccourcis.bascule, "Ctrl+Alt+T");
+    }
+
+    #[test]
+    fn exclusions_racine_et_mal_placees_reunies() {
+        let src = "\u{feff}exclusions_processus = [\"a.exe\"]\r\n[raccourcis]\r\nexclusions_processus = [\"b.exe\", \"A.exe\", \"b.exe\"]\r\n";
+        let (c, n) = lire(src);
+        assert_eq!(n, 1);
+        assert_eq!(c.exclusions_processus, vec!["a.exe", "b.exe"]);
+    }
+
+    #[test]
+    fn exclusions_racine_seules_remplacent_les_defauts() {
+        let (c, n) = lire("exclusions_processus = [\"a.exe\"]\n");
+        assert_eq!(n, 0);
+        assert_eq!(c.exclusions_processus, vec!["a.exe"]);
+    }
+
+    #[test]
+    fn exclusions_mal_placees_invalides_ignorees() {
+        let src = "[raccourcis]\nexclusions_processus = \"x.exe\"\nexclusions_classes = [1, \"\", true]\n";
+        let (c, n) = lire(src);
+        assert_eq!(n, 0);
+        assert_eq!(c.exclusions_processus, explorer::processus_exclus_defaut());
+        assert_eq!(c.exclusions_classes, explorer::classes_exclues_defaut());
+        assert_eq!(recuperer_exclusions_mal_placees("pas du toml [", &mut Config::default()), 0);
+    }
+
+    #[test]
+    fn exclusions_mal_placees_survivent_a_l_enregistrement() {
+        let ancien = "opacite_defaut = 80\n\n[raccourcis]\nbascule = \"Ctrl+Alt+T\"\nexclusions_processus = [\n    \"monjeu.exe\",\n]\n";
+        let (c, n) = lire(&maj_parametres(ancien, &parametres_exemple()));
+        assert_eq!(n, 1);
+        assert!(c.exclusions_processus.iter().any(|x| x == "monjeu.exe"));
+        verifier_exemple(&c);
+    }
+
     #[test]
     fn ancienne_config_sans_cles_prend_defauts() {
         let c: Config = toml::from_str("opacite_defaut = 70\n").expect("parse");
@@ -1290,7 +1408,7 @@ mod tests {
         assert!(c.verifier_mises_a_jour);
         // Ligne commentée du modèle, avant la première table.
         let pos = TOML_DEFAUT.find("# verifier_mises_a_jour = false").expect("ligne commentée");
-        assert!(pos < TOML_DEFAUT.find("[raccourcis]").expect("table présente"));
+        assert!(pos < TOML_DEFAUT.find("\n[raccourcis]").expect("table présente"));
         assert_eq!(TOML_DEFAUT.matches("verifier_mises_a_jour").count(), 1);
         let c: Config = toml::from_str("opacite_defaut = 70\n").expect("parse");
         assert!(c.verifier_mises_a_jour);
