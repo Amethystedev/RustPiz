@@ -1,6 +1,6 @@
 # RustPiz
 
-> \*\*🤖 Projet entièrement généré par Claude (Anthropic).\*\*
+> **🤖 Projet entièrement généré par Claude (Anthropic).**
 > Aucune ligne de code de ce dépôt n'a été écrite par un humain : le code Rust,
 > les shaders HLSL, la documentation et ce README ont été produits par Claude.
 > Le rôle de l'humain s'est limité à décrire les besoins, tester l'application
@@ -24,7 +24,7 @@ portail, pixellisation, etc.) ;
 Tout se pilote depuis l'**icône de la zone de notification**, une **fenêtre de
 paramètres native** et des **raccourcis clavier globaux**.
 
-* Aucune dépendance à .NET, exécutable autonome (\~4 Mo, la DLL de la barre
+* Aucune dépendance à .NET, exécutable autonome (~4 Mo, la DLL de la barre
 des tâches y est embarquée).
 * Conçu pour Windows 11 (build ≥ 22000, vérifié avec 26H2), x64.
 * Transparence, Jelly et effets d'ouverture/fermeture : aucune injection dans
@@ -33,7 +33,7 @@ les autres processus. Seules les fonctions **Barre des tâches** et
 (voir [Barre des tâches et miniatures](#barre-des-tâches-et-miniatures)).
 
 <p align="center">
-  <a href="https://github.com/Amethystedev/RustPiz/releases/download/v0.5.0/demo\_RustPiz.mp4">
+  <a href="https://github.com/Amethystedev/RustPiz/releases/download/v0.5.0/demo_RustPiz.mp4">
     <img src="docs/captures/demo-apercu.jpg" alt="Vidéo de démonstration de RustPiz" width="720">
   </a>
   <br>
@@ -60,11 +60,11 @@ les autres processus. Seules les fonctions **Barre des tâches** et
 
 1. Téléchargez `rustpiz-vX.Y.Z-windows-x64.exe` depuis la page
 [Releases](https://github.com/Amethystedev/RustPiz/releases) et placez-le où
-vous voulez (ex. `C:\\Outils\\`).
+vous voulez (ex. `C:\Outils\`).
 2. Double-cliquez : une **notification** confirme le démarrage et une icône
 apparaît dans la zone de notification (éventuellement sous le chevron « ^ »).
 3. Au premier lancement, la configuration est créée dans
-`%APPDATA%\\RustPiz\\config.toml`.
+`%APPDATA%\RustPiz\config.toml`.
 
 Pour lancer RustPiz au démarrage de Windows, cochez **Lancer au démarrage** dans
 la section **Options** des paramètres, puis cliquez sur **Valider**. Tant que
@@ -80,7 +80,7 @@ Depuis la v0.8.0, RustPiz propose lui-même les nouvelles versions (voir
 installé de cette façon : **quittez** RustPiz, puis lancez le nouvel exécutable.
 S'il tourne encore, le second lancement ne fait rien.
 
-> ⚠️ Au premier lancement, \*\*SmartScreen\*\* peut afficher un avertissement
+> ⚠️ Au premier lancement, **SmartScreen** peut afficher un avertissement
 > « éditeur inconnu » (binaire non signé) : « Informations complémentaires » →
 > « Exécuter quand même ».
 
@@ -286,7 +286,7 @@ peuvent pas être identiques.
 
 ## Transparence
 
-Rend les fenêtres plus ou moins transparentes (`WS\_EX\_LAYERED` +
+Rend les fenêtres plus ou moins transparentes (`WS_EX_LAYERED` +
 `SetLayeredWindowAttributes`) et leur applique des effets DWM modernes. L'état
 d'origine de chaque fenêtre est restauré exactement à la désactivation et à la
 fermeture de l'application.
@@ -301,7 +301,7 @@ fermeture de l'application.
 |-|-|
 |**Activer Transparence**|Interrupteur général (équivalent du double-clic sur l'icône)|
 |**Activer la transparence au démarrage**|Active la transparence dès le lancement de RustPiz|
-|**Explorateur automatiquement transparent**|Rend transparentes les fenêtres de l'Explorateur déjà ouvertes et les nouvelles (scan toutes les 2 s)|
+|**Explorateur automatiquement transparent**|Rend transparentes les fenêtres de l'Explorateur déjà ouvertes et les nouvelles, dès leur affichage (voir [Délai d'application](#délai-dapplication))|
 |**Opacité par défaut**|Curseur de 10 % (très transparent) à 100 % (opaque)|
 |**Effet DWM (fenêtre sous le curseur)**|Aucun, Mica, Mica Alt, Acrylique ou Verre ; appliqué **3 secondes après Tester ou Valider** à la fenêtre sous le curseur (le choix « (ne rien changer) » n'y touche pas)|
 |**Raccourci bascule / Opacité − / Opacité +**|Champs de capture des trois raccourcis globaux|
@@ -318,6 +318,14 @@ fermeture de l'application.
 Les effets sont restaurés à leur état d'origine en désactivant la transparence
 et à la fermeture de l'application.
 
+### Délai d'application
+
+La transparence de l'Explorateur et les profils automatiques s'appliquent **dès
+l'affichage** d'une fenêtre. Une vérification de secours a lieu toutes les 500 ms
+pour les fenêtres non traitées à ce moment-là. Quand **Animer l'ouverture des
+fenêtres** est activé, l'application immédiate est suspendue : seule la
+vérification reste, toutes les 2 s.
+
 ### Protections intégrées
 
 Par défaut, RustPiz **ignore** : la barre des tâches, le menu Démarrer, le
@@ -326,7 +334,7 @@ verrouillage et **toute fenêtre plein écran** (cas de la plupart des jeux).
 
 ### Profils automatiques
 
-Dans `config.toml`, des `\[\[profils]]` appliquent une opacité et/ou un effet DWM
+Dans `config.toml`, des `[[profils]]` appliquent une opacité et/ou un effet DWM
 aux nouvelles fenêtres selon leur processus, leur classe ou leur titre
 (voir [Configuration](#configuration-appdatarustpizconfigtoml)).
 
@@ -419,8 +427,6 @@ l'animation d'ouverture est désactivée automatiquement pour la session ;
 * si le processus est tué pendant une animation d'ouverture, la fenêtre
 concernée pourrait rester masquée : la fermer puis la rouvrir ;
 
-## 
-
 ## Barre des tâches et miniatures
 
 Ces deux fonctions sont **désactivées par défaut**
@@ -434,7 +440,7 @@ et se règlent dans les sections *Barre des tâches* et *Miniatures*.
 |**Taille des miniatures**|Curseur de 100 % à 300 %|
 
 Fonctionnement : au premier usage, une DLL embarquée dans l'exécutable est
-extraite dans `%LOCALAPPDATA%\\RustPiz\\runtime\\` puis chargée dans
+extraite dans `%LOCALAPPDATA%\RustPiz\runtime\` puis chargée dans
 `explorer.exe` ; les thèmes passent par l'interface XAML de la barre et la taille
 des miniatures par des correctifs en mémoire (rien n'est écrit dans les fichiers
 de Windows). Tant que les deux interrupteurs sont éteints, rien n'est injecté.
@@ -592,58 +598,58 @@ si nécessaire) avec le lien **Copier le chemin**, qui le place dans le
 presse-papiers. Des liens vers le dépôt GitHub et le texte de la GPL-3 s'ouvrent
 dans le navigateur par défaut.
 
-## Configuration (`%APPDATA%\\RustPiz\\config.toml`)
+## Configuration (`%APPDATA%\RustPiz\config.toml`)
 
 Tous les réglages de la fenêtre de paramètres sont enregistrés dans ce fichier.
 Vous pouvez aussi l'éditer à la main (puis **Recharger la configuration** dans
 le menu de l'icône, ou redémarrer).
 
 ```toml
-opacite\_defaut = 80            # opacité en % (10 = très transparent, 100 = opaque)
-activer\_au\_demarrage = true
-transparence\_explorateur = true # Explorateur transparent automatiquement
-effet\_fenetre = "zoom"         # animation d'ouverture/fermeture
-effet\_ouverture = false
-effet\_fermeture = false
-jelly\_actif = false            # effet Jelly au déplacement des fenêtres
-jelly\_puissance = 50           # 0 à 100
-barre\_active = false          # thème de la barre des tâches
-barre\_theme = "surface"       # identifiant du thème (section « Barre des tâches »)
-miniatures\_actives = false     # miniatures personnalisées
-miniatures\_taille = 150        # 100 à 300 (%)
+opacite_defaut = 80            # opacité en % (10 = très transparent, 100 = opaque)
+activer_au_demarrage = true
+transparence_explorateur = true # Explorateur transparent automatiquement
+effet_fenetre = "zoom"         # animation d'ouverture/fermeture
+effet_ouverture = false
+effet_fermeture = false
+jelly_actif = false            # effet Jelly au déplacement des fenêtres
+jelly_puissance = 50           # 0 à 100
+barre_active = false          # thème de la barre des tâches
+barre_theme = "surface"       # identifiant du thème (section « Barre des tâches »)
+miniatures_actives = false     # miniatures personnalisées
+miniatures_taille = 150        # 100 à 300 (%)
 mode_couleur = "systeme"       # fenêtre de paramètres : sombre | clair | systeme
 lancer_au_demarrage = false    # true : vérifié à chaque lancement, peut installer dans C:\scripts (voir « Lancer au démarrage ») ;
                                # repasser à false à la main ne retire pas une entrée de démarrage existante
 # verifier_mises_a_jour = false  # retirer le « # » : plus de vérification des mises à jour (défaut : true)
 
-\[raccourcis]
+# Exclusions : à placer AVANT [raccourcis], sinon elles sont ignorées. Une liste
+# écrite ici REMPLACE la liste par défaut.
+# exclusions_classes = [ ... ]   # classes de fenêtres jamais modifiées
+# exclusions_processus = [ ... ] # processus jamais modifiés (ex. "monjeu.exe")
+
+[raccourcis]
 bascule = "Ctrl+Alt+T"         # format : Ctrl/Alt/Shift/Win + touche
 augmenter = "Ctrl+Alt+Haut"
 diminuer = "Ctrl+Alt+Bas"
 
-exclusions\_classes = \[ ... ]   # classes de fenêtres jamais modifiées
-exclusions\_processus = \[ ... ] # processus jamais modifiés (ex. "monjeu.exe")
-
-# Profils automatiques (appliqués aux nouvelles fenêtres, scan toutes les 2 s) :
-\[\[profils]]
+# Profils automatiques (appliqués aux nouvelles fenêtres dès leur affichage) :
+[[profils]]
 nom = "Explorateur Mica"
-processus = "explorer.exe"     # critères : processus, classe, titre\_contient
+processus = "explorer.exe"     # critères : processus, classe, titre_contient
 classe = "CabinetWClass"
-effet\_dwm = "mica"             # aucun | mica | micaalt | acrylique | verre
+effet_dwm = "mica"             # aucun | mica | micaalt | acrylique | verre
 
-\[\[profils]]
+[[profils]]
 nom = "Bloc-notes translucide"
 processus = "notepad.exe"
 opacite = 85
 ```
 
-> Le dossier de configuration est `%APPDATA%\\RustPiz`. 
+> Le dossier de configuration est `%APPDATA%\RustPiz`. 
 
+## Journalisation
 
-
-Journalisation
-
-Les événements et erreurs sont consignés dans `%APPDATA%\\RustPiz\\journal.log`
+Les événements et erreurs sont consignés dans `%APPDATA%\RustPiz\journal.log`
 (y compris la version de Windows détectée). En cas de comportement inattendu,
 c'est le premier fichier à consulter. Il contient le processus, la classe et le
 début du titre des fenêtres concernées par les animations, ainsi que le chemin de
@@ -653,7 +659,7 @@ de le partager.
 ## Limitations connues
 
 * Certaines applications modernes (WinUI 3, Electron avec accélération GPU)
-peuvent afficher des artefacts avec `WS\_EX\_LAYERED` ou ignorer les effets DWM.
+peuvent afficher des artefacts avec `WS_EX_LAYERED` ou ignorer les effets DWM.
 * L'effet « Verre » sur une fenêtre qui gère déjà ses marges DWM peut produire
 des rendus inattendus ; « Aucun » restaure l'état d'origine.
 * Si le processus est tué brutalement (gestionnaire des tâches), les fenêtres
@@ -663,7 +669,7 @@ la fenêtre concernée suffit. La fermeture de session Windows, elle, est géré
 ## Compilation (pour les développeurs)
 
 Le développement se fait sous Linux avec cross-compilation MinGW ; la cible par
-défaut est `x86\_64-pc-windows-gnu` (voir `.cargo/config.toml`).
+défaut est `x86_64-pc-windows-gnu` (voir `.cargo/config.toml`).
 
 ```bash
 cargo check
@@ -671,7 +677,7 @@ cargo build --release
 ```
 
 L'exécutable est généré dans
-`target/x86\_64-pc-windows-gnu/release/rustpiz.exe`.
+`target/x86_64-pc-windows-gnu/release/rustpiz.exe`.
 
 ## Publier une version
 
