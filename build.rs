@@ -1,6 +1,9 @@
 //! Script de build :
 //!
-//! 1. embarque l'icône et le manifeste Windows dans l'exécutable via
+//! 1. embarque l'icône, le manifeste Windows et (v0.8.0) la ressource
+//!    VERSIONINFO, générée dans `OUT_DIR/version.rc` depuis la version de
+//!    Cargo.toml (le manifeste doit porter la même version, sinon échec du
+//!    build), dans l'exécutable via
 //!    `windres` (MinGW), afin que l'icône soit chargée par le chemin standard
 //!    `LoadIconW` (systray) ET visible sur le fichier .exe dans l'Explorateur ;
 //! 2. (v0.6.0) construit la DLL `rustpiz_runtime.dll` (crate
@@ -89,8 +92,16 @@ fn main() {
     let dossier_sortie = std::env::var("OUT_DIR").expect("OUT_DIR indéfini");
     let objet = format!("{dossier_sortie}/ressources.o");
 
+    // v0.8.0 : VERSIONINFO généré depuis la version du paquet (seule source
+    // de vérité), et manifeste contrôlé (même version).
+    let version = version_paquet();
+    verifier_manifeste(version);
+    let rc_version = Path::new(&dossier_sortie).join("version.rc");
+    std::fs::write(&rc_version, contenu_versioninfo(version))
+        .unwrap_or_else(|e| panic!("écriture de {} impossible : {e}", rc_version.display()));
+
     let statut = Command::new("x86_64-w64-mingw32-windres")
-        .args(["-i", "assets/ressources.rc", "-o", &objet])
+        .args(["--include-dir", &dossier_sortie, "-i", "assets/ressources.rc", "-o", &objet])
         .status()
         .expect("x86_64-w64-mingw32-windres introuvable (paquet mingw-w64 requis)");
     assert!(
@@ -107,6 +118,72 @@ fn main() {
     println!("cargo:rerun-if-changed=assets/app.manifest");
 
     construire_dll_runtime(Path::new(&dossier_sortie));
+}
+
+/// Version du paquet (`CARGO_PKG_VERSION_*`), chaque champ sur 16 bits.
+fn version_paquet() -> (u16, u16, u16) {
+    let champ = |nom: &str| -> u16 {
+        let texte = std::env::var(nom).unwrap_or_else(|_| panic!("{nom} indéfini"));
+        texte
+            .parse()
+            .unwrap_or_else(|_| panic!("{nom}={texte:?} : entier de 0 à 65535 attendu (VERSIONINFO)"))
+    };
+    (champ("CARGO_PKG_VERSION_MAJOR"), champ("CARGO_PKG_VERSION_MINOR"), champ("CARGO_PKG_VERSION_PATCH"))
+}
+
+/// Échoue (message clair) si `assets/app.manifest` ne déclare pas
+/// `version="M.m.p.0"` dans son premier `<assemblyIdentity …/>` (celui de
+/// l'application).
+fn verifier_manifeste((majeur, mineur, correctif): (u16, u16, u16)) {
+    let attendu = format!("version=\"{majeur}.{mineur}.{correctif}.0\"");
+    let texte = std::fs::read_to_string("assets/app.manifest")
+        .unwrap_or_else(|e| panic!("lecture de assets/app.manifest impossible : {e}"));
+    let identite = texte
+        .find("<assemblyIdentity")
+        .and_then(|debut| texte[debut..].find("/>").map(|fin| &texte[debut..debut + fin]));
+    let Some(identite) = identite else {
+        panic!("assets/app.manifest : élément <assemblyIdentity .../> introuvable");
+    };
+    assert!(
+        identite.split_whitespace().any(|attribut| attribut == attendu),
+        "assets/app.manifest : l'identité de l'application doit porter {attendu} \
+         (version de Cargo.toml) ; corrigez le manifeste"
+    );
+}
+
+/// Ressource VERSIONINFO (texte .rc, ASCII) de l'exécutable : FileVersion ==
+/// ProductVersion == M,m,p,0, ProductName « RustPiz » (reconnu par la mise à
+/// jour, `src/maj/binaire.rs`), bloc 040C04B0 (français, Unicode).
+fn contenu_versioninfo((majeur, mineur, correctif): (u16, u16, u16)) -> String {
+    format!(
+        "// Genere par build.rs depuis Cargo.toml (ASCII seulement) : ne pas modifier.\n\
+         1 VERSIONINFO\n\
+         FILEVERSION {majeur},{mineur},{correctif},0\n\
+         PRODUCTVERSION {majeur},{mineur},{correctif},0\n\
+         FILEFLAGSMASK 0x3F\n\
+         FILEFLAGS 0x0\n\
+         FILEOS 0x40004\n\
+         FILETYPE 0x1\n\
+         FILESUBTYPE 0x0\n\
+         BEGIN\n\
+         \x20 BLOCK \"StringFileInfo\"\n\
+         \x20 BEGIN\n\
+         \x20   BLOCK \"040C04B0\"\n\
+         \x20   BEGIN\n\
+         \x20     VALUE \"FileDescription\", \"RustPiz\"\n\
+         \x20     VALUE \"FileVersion\", \"{majeur}.{mineur}.{correctif}.0\"\n\
+         \x20     VALUE \"LegalCopyright\", \"GPL-3.0-only\"\n\
+         \x20     VALUE \"OriginalFilename\", \"rustpiz.exe\"\n\
+         \x20     VALUE \"ProductName\", \"RustPiz\"\n\
+         \x20     VALUE \"ProductVersion\", \"{majeur}.{mineur}.{correctif}\"\n\
+         \x20   END\n\
+         \x20 END\n\
+         \x20 BLOCK \"VarFileInfo\"\n\
+         \x20 BEGIN\n\
+         \x20   VALUE \"Translation\", 0x40C, 1200\n\
+         \x20 END\n\
+         END\n"
+    )
 }
 
 /// Construit `rustpiz_runtime.dll` en release (MSVC de préférence, repli

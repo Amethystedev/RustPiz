@@ -40,15 +40,18 @@ les autres processus. Seules les fonctions **Barre des tâches** et
 ## Sommaire
 
 1. [Installation](#installation)
-2. [Utilisation](#utilisation)
-3. [Transparence](#transparence)
-4. [Jelly](#jelly)
-5. [Effets d'ouverture et de fermeture](#effets-douverture-et-de-fermeture)
-6. [Barre des tâches et miniatures](#barre-des-tâches-et-miniatures)
-7. [Configuration](#configuration-appdatarustpizconfigtoml)
-8. [Journalisation et limitations](#journalisation)
-9. [Compilation](#compilation-pour-les-développeurs)
-10. [Licence](#licence)
+2. [Mises à jour](#mises-à-jour)
+3. [Utilisation](#utilisation)
+4. [Transparence](#transparence)
+5. [Jelly](#jelly)
+6. [Effets d'ouverture et de fermeture](#effets-douverture-et-de-fermeture)
+7. [Barre des tâches et miniatures](#barre-des-tâches-et-miniatures)
+8. [Options et À propos](#options-et-à-propos)
+9. [Configuration](#configuration-appdatarustpizconfigtoml)
+10. [Journalisation et limitations](#journalisation)
+11. [Compilation](#compilation-pour-les-développeurs)
+12. [Publier une version](#publier-une-version)
+13. [Licence](#licence)
 
 ## Installation
 
@@ -60,12 +63,161 @@ apparaît dans la zone de notification (éventuellement sous le chevron « ^ »)
 3. Au premier lancement, la configuration est créée dans
 `%APPDATA%\\RustPiz\\config.toml`.
 
-Pour un démarrage automatique de Windows : placez un raccourci vers l'exécutable
-dans `shell:startup` (`Win+R` → `shell:startup`).
+Pour lancer RustPiz au démarrage de Windows, cochez **Lancer au démarrage** dans
+la section **Options** des paramètres, puis cliquez sur **Valider**. Tant que
+cette option est enregistrée, elle est aussi **vérifiée à chaque lancement** de
+RustPiz. Attention : un RustPiz lancé ailleurs que depuis
+`C:\scripts\RustPiz.exe` y est alors installé et l'exécutable lancé est supprimé
+(lisez [Lancer au démarrage](#lancer-au-démarrage) avant). Si vous aviez créé
+auparavant un raccourci vers RustPiz dans `shell:startup` (`Win+R` →
+`shell:startup`), supprimez-le.
+
+Depuis la v0.8.0, RustPiz propose lui-même les nouvelles versions (voir
+[Mises à jour](#mises-à-jour)). Pour mettre à jour **à la main** un RustPiz
+installé de cette façon : **quittez** RustPiz, puis lancez le nouvel exécutable.
+S'il tourne encore, le second lancement ne fait rien.
 
 > ⚠️ Au premier lancement, \*\*SmartScreen\*\* peut afficher un avertissement
 > « éditeur inconnu » (binaire non signé) : « Informations complémentaires » →
 > « Exécuter quand même ».
+
+## Mises à jour
+
+À partir de la v0.8.0, RustPiz consulte au démarrage la dernière release publiée
+sur [GitHub](https://github.com/Amethystedev/RustPiz/releases) et propose de
+l'installer si elle est **strictement plus récente**. Il ne revient jamais à une
+version antérieure. Cette fonction n'a pas encore été essayée sous Windows.
+
+> ⚠️ **Accepter une mise à jour installe toujours RustPiz dans
+> `C:\scripts\RustPiz.exe`**, même si [Lancer au démarrage](#lancer-au-démarrage)
+> est désactivé et quel que soit l'emplacement d'où vous l'avez lancé. Lisez
+> l'[avertissement sur `C:\scripts`](#avertissement-sur-le-dossier-cscripts)
+> avant d'accepter.
+
+### Fonctionnement
+
+* La vérification se fait en arrière-plan : un premier essai immédiat puis, sur
+erreur passagère seulement (réseau, serveur en erreur 5xx), de nouveaux essais
+après 5, 30, 120 et 300 s. Ses échecs ne produisent aucun message à l'écran (ils
+sont notés dans `journal.log`).
+* Elle n'a pas lieu si elle est désactivée, juste après une relance
+d'installation de « Lancer au démarrage », au lancement qui suit une mise à jour
+(réussie ou non), ni si l'unicité de l'instance n'a pas pu être vérifiée.
+* Si une nouvelle version existe, une boîte demande **Oui** ou **Non** (« Non »
+est le bouton par défaut). Elle est différée tant que la fenêtre de paramètres
+est ouverte ou qu'une autre opération est en cours (abandon après 30 minutes).
+* **Non** : RustPiz continue normalement. La mise à jour sera reproposée au
+prochain démarrage.
+* **Oui** : le fichier est téléchargé et contrôlé en mémoire (5 minutes au plus).
+Pendant ce temps, les paramètres ne s'ouvrent pas (une notification
+l'explique) ; **Quitter** reste possible et abandonne la mise à jour. En cas
+d'échec, un message l'explique et RustPiz continue de fonctionner.
+
+### Installation
+
+1. La nouvelle version est écrite dans `C:\scripts` sous un nom temporaire, la
+version en place (s'il y en a une) est renommée `RustPiz.exe.precedent`, puis la
+nouvelle prend le nom `RustPiz.exe` et est lancée. Le dossier est créé au
+besoin. Si `C:\scripts\RustPiz.exe` contient une version RustPiz **plus récente** que celle proposée, rien n'est installé (un
+fichier sans information de version, par exemple une release 0.7.2 ou
+antérieure, est considéré comme plus ancien).
+2. L'ancienne instance ne se ferme qu'après une première réponse de la nouvelle,
+puis surveille son démarrage complet (120 s au plus).
+3. Une fois la nouvelle version démarrée, l'ancienne instance terminée, et si
+l'icône a été créée au premier essai, `RustPiz.exe.precedent` est supprimé. **Si
+vous aviez lancé RustPiz depuis un autre emplacement, cet exécutable est alors
+supprimé définitivement** (sans corbeille). Dans le doute, ou si la suppression
+échoue, les fichiers sont conservés.
+
+La mise à jour ne modifie ni `lancer_au_demarrage` ni l'état activé / désactivé
+du démarrage dans Windows (`StartupApproved`). L'entrée de démarrage `Run` n'est
+créée ou corrigée, par la nouvelle version, **que si l'option est activée**. Si
+elle est désactivée, une entrée ou un raccourci que vous avez créé vous-même
+n'est pas redirigé vers `C:\scripts`.
+
+### Retour arrière et récupération manuelle
+
+* Si la nouvelle version s'arrête avant sa première réponse, ou ne répond pas
+dans les 30 s, l'ancienne est remise en place et continue de fonctionner.
+* Si elle s'arrête ensuite, avant la fin de son démarrage (dans les 120 s),
+l'ancienne instance la retire, restaure l'ancienne version et la relance, sauf si
+une autre instance de RustPiz tourne ou si la session Windows se ferme. Si elle
+est encore en cours au bout de 120 s, rien n'est touché.
+* Une version qui plante **après** avoir terminé son démarrage reste installée :
+il n'y a alors pas de retour arrière automatique.
+* Pendant la fermeture de la session Windows, RustPiz évite d'entreprendre un
+retour arrière ; la nouvelle version peut donc rester en place.
+
+Fichiers pouvant se trouver dans `C:\scripts` :
+
+|Fichier|Signification|
+|-|-|
+|`RustPiz.exe.maj.tmp`|Nouvelle version en cours d'écriture|
+|`RustPiz.exe.precedent`|Ancienne version, gardée jusqu'au bon démarrage de la nouvelle (ou plus longtemps en cas de doute)|
+|`RustPiz.exe.echec`|Nouvelle version écartée après un échec|
+|`*.conserve` (ex. `RustPiz.exe.precedent.<chiffres hexadécimaux>.conserve`)|Fichier trouvé sous un des trois noms ci-dessus au début d'une mise à jour, que les règles interdisent de supprimer ou dont la suppression échoue : il est renommé ainsi, **jamais supprimé par RustPiz**|
+
+Les trois premiers sont nettoyés, quand les règles de sûreté le permettent, à un
+prochain démarrage normal de `C:\scripts\RustPiz.exe`. Les `*.conserve` restent
+là : vous pouvez les supprimer vous-même s'ils sont inutiles.
+
+**Récupération manuelle**, si `C:\scripts\RustPiz.exe` est absent ou ne démarre
+plus (par exemple après une coupure de courant pendant l'installation) :
+
+1. quittez RustPiz (au besoin avec le Gestionnaire des tâches) ;
+2. dans `C:\scripts`, si un `RustPiz.exe` défaillant existe, renommez-le (par
+exemple `RustPiz.exe.defaillant`) ;
+3. renommez `RustPiz.exe.precedent` en `RustPiz.exe`, puis lancez-le. À défaut de
+ce fichier, téléchargez une version depuis la page
+[Releases](https://github.com/Amethystedev/RustPiz/releases).
+
+La dernière version publiée sera de nouveau proposée au démarrage : répondez
+**Non** ou désactivez la vérification.
+
+### Vie privée
+
+* À chaque démarrage où la vérification a lieu, RustPiz se connecte à
+`api.github.com`.
+* Il ne contacte `github.com`, puis le serveur de fichiers de GitHub
+(`release-assets.githubusercontent.com` ; `objects.githubusercontent.com` est
+aussi accepté), que **si vous répondez Oui**. Toute autre redirection est
+refusée.
+* Les requêtes portent l'agent `RustPiz/X.Y.Z` et des en-têtes techniques.
+RustPiz n'y ajoute **aucun identifiant, jeton ni cookie**. Comme tout serveur,
+GitHub voit votre adresse IP (ou celle de votre proxy).
+* La configuration de proxy de Windows est utilisée.
+
+Les autres accès à Internet de RustPiz concernent la
+[barre des tâches et les miniatures](#barre-des-tâches-et-miniatures).
+
+Pour **désactiver** la vérification, ajoutez ou décommentez dans `config.toml`,
+avant la ligne `[raccourcis]`, la ligne ci-dessous (il n'y a pas de case dans
+l'interface), puis redémarrez RustPiz. La valeur par défaut est `true`.
+
+```toml
+verifier_mises_a_jour = false
+```
+
+### Sécurité des mises à jour
+
+* Les échanges se font en HTTPS, avec la vérification des certificats faite par
+Windows. RustPiz ne demande pas explicitement le contrôle de **révocation** des
+certificats.
+* Avant toute écriture sur le disque, le fichier doit avoir la **taille** et le
+**SHA-256** annoncés par GitHub, être un exécutable Windows x64 graphique, et
+porter une ressource de version « RustPiz » égale à l'étiquette de la release.
+* **Limite importante** : le SHA-256 vient de la même API que le fichier. Il
+protège l'intégrité du téléchargement, **PAS contre un compte ou un jeton GitHub
+compromis** : les binaires ne sont **pas signés**. Il ne protège pas non plus
+contre une **inspection TLS** (antivirus, proxy d'entreprise) dont le certificat
+racine est approuvé par Windows.
+* Le fichier écrit par RustPiz ne reçoit pas la marque « téléchargé
+d'Internet » (`Zone.Identifier`) : il ne devrait donc pas déclencher
+l'avertissement SmartScreen lié à cette marque (comportement non vérifié).
+L'antivirus (Microsoft Defender, s'il est actif) analyse toujours les fichiers,
+et **Smart App Control** peut bloquer un binaire non signé.
+* N'oubliez pas l'[avertissement sur `C:\scripts`](#avertissement-sur-le-dossier-cscripts) :
+toute mise à jour acceptée installe désormais RustPiz dans ce dossier.
 
 ## Utilisation
 
@@ -82,20 +234,40 @@ Un **clic droit** sur l'icône ouvre un menu à trois entrées :
 Un **double-clic** sur l'icône active / désactive la transparence (interrupteur
 général ; la désactivation restaure toutes les fenêtres).
 
+Si la zone de notification n'est pas encore prête, RustPiz réessaie d'ajouter
+son icône toutes les 2 secondes (60 essais au plus). Il la rajoute aussi quand la
+barre des tâches est recréée (redémarrage de l'Explorateur).
+
 ### La fenêtre de paramètres
 
-La fenêtre compte **cinq onglets**, un par grande fonctionnalité. À son
-ouverture, elle relit `config.toml` pour pré-remplir tous les réglages.
+Un **menu latéral à gauche** donne accès aux sections **Transparence**,
+**Jelly**, **Effets Ouverture/Fermeture**, **Barre des tâches** et
+**Miniatures**, puis, en bas de la colonne, à **Options** et **À propos**. À son
+ouverture, la fenêtre relit `config.toml` pour pré-remplir tous les réglages.
 
-* **Valider** enregistre `config.toml` et applique les réglages immédiatement ;
-* **Fermer** (ou `Echap`, ou la croix) ferme la fenêtre **sans rien enregistrer**.
+Les boutons restent en bas du panneau de droite, quelle que soit la section
+affichée :
 
-Navigation au clavier : `Tab` passe au contrôle suivant, `Echap` ferme.
+* **Tester** applique les réglages immédiatement mais temporairement, sans rien
+écrire dans `config.toml` ; la fenêtre reste ouverte (l'effet DWM éventuel
+déjà appliqué à une fenêtre n'est pas annulé ensuite) ;
+* **Valider** enregistre `config.toml`, applique les réglages et ferme la
+fenêtre. C'est le seul bouton de la fenêtre qui applique
+[Lancer au démarrage](#lancer-au-démarrage) à Windows (l'option enregistrée est
+aussi vérifiée à chaque lancement) ; si l'installation ou la modification de
+l'entrée de démarrage échoue, la fenêtre reste ouverte ;
+* **Fermer** (ou `Echap`, ou la croix) ferme la fenêtre **sans rien
+enregistrer** ; après un test, les réglages de `config.toml` sont rétablis.
+
+Navigation au clavier : `Tab` / `Maj+Tab` passent du menu au contenu puis aux
+boutons, les flèches parcourent le menu et `Echap` ferme. Sur un petit écran, la
+disposition se resserre et, si nécessaire, la page de la section peut défiler
+(les boutons restent visibles).
 
 ### Raccourcis clavier
 
 Les raccourcis agissent sur la **fenêtre située sous le curseur de la souris**.
-Ils sont modifiables dans l'onglet *Param Transparence*.
+Ils sont modifiables dans la section *Transparence*.
 
 |Raccourci par défaut|Action|
 |-|-|
@@ -116,10 +288,10 @@ d'origine de chaque fenêtre est restauré exactement à la désactivation et à
 fermeture de l'application.
 
 <p align="center">
-  <img src="docs/captures/parametres-transparence.png" alt="Onglet Param Transparence" width="480">
+  <img src="docs/captures/parametres-transparence.png" alt="Paramètres de la transparence" width="480">
 </p>
 
-### Onglet « Param Transparence »
+### Section « Transparence »
 
 |Réglage|Description|
 |-|-|
@@ -127,7 +299,7 @@ fermeture de l'application.
 |**Activer la transparence au démarrage**|Active la transparence dès le lancement de RustPiz|
 |**Explorateur automatiquement transparent**|Rend transparentes les fenêtres de l'Explorateur déjà ouvertes et les nouvelles (scan toutes les 2 s)|
 |**Opacité par défaut**|Curseur de 10 % (très transparent) à 100 % (opaque)|
-|**Effet DWM (fenêtre sous le curseur)**|Aucun, Mica, Mica Alt, Acrylique ou Verre ; appliqué **3 secondes après Valider** à la fenêtre sous le curseur (le choix « (ne rien changer) » n'y touche pas)|
+|**Effet DWM (fenêtre sous le curseur)**|Aucun, Mica, Mica Alt, Acrylique ou Verre ; appliqué **3 secondes après Tester ou Valider** à la fenêtre sous le curseur (le choix « (ne rien changer) » n'y touche pas)|
 |**Raccourci bascule / Opacité − / Opacité +**|Champs de capture des trois raccourcis globaux|
 
 ### Effets DWM (Windows 11 22H2 et +)
@@ -161,10 +333,10 @@ Quand on **déplace une fenêtre** en glissant sa barre de titre, elle se défor
 un rebond amorti, façon [Jello](https://github.com/iamDecode/Jello) sur macOS.
 
 <p align="center">
-  <img src="docs/captures/parametres-jelly.png" alt="Onglet Param Jelly" width="480">
+  <img src="docs/captures/parametres-jelly.png" alt="Paramètres du Jelly" width="480">
 </p>
 
-### Onglet « Param Jelly »
+### Section « Jelly »
 
 |Réglage|Description|
 |-|-|
@@ -197,10 +369,10 @@ fermeture, avec le même effet dans les deux sens (l'ouverture est la fermeture
 jouée à l'envers).
 
 <p align="center">
-  <img src="docs/captures/parametres-effets.png" alt="Onglet Param Effets Ouverture/Fermeture avec la liste des effets" width="480">
+  <img src="docs/captures/parametres-effets.png" alt="Paramètres des effets d'ouverture et de fermeture avec la liste des effets" width="480">
 </p>
 
-### Onglet « Param Effets Ouverture/Fermeture »
+### Section « Effets Ouverture/Fermeture »
 
 |Réglage|Description|
 |-|-|
@@ -248,7 +420,7 @@ concernée pourrait rester masquée : la fermer puis la rouvrir ;
 ## Barre des tâches et miniatures
 
 Ces deux fonctions sont **désactivées par défaut**
-et se règlent dans les onglets *Param Barre des Taches* et *Param miniatures*.
+et se règlent dans les sections *Barre des tâches* et *Miniatures*.
 
 |Réglage|Action|
 |-|-|
@@ -272,6 +444,150 @@ Windhawk, TranslucentTB, ExplorerBlurMica…) ; Smart App Control ou
 WDAC peuvent bloquer la DLL non signée ; certains thèmes « verre » sont des
 approximations et six familles chargent des images depuis Internet.
 
+## Options et À propos
+
+### Section « Options »
+
+|Réglage|Description|
+|-|-|
+|**Mode de couleur**|**Mode sombre**, **Mode clair** ou **Mode du système** (par défaut : suit le mode des applications de Windows, même pendant que la fenêtre est ouverte). Le choix est appliqué avec **Tester** ou **Valider** ; le thème ne concerne que la fenêtre de paramètres|
+|**Lancer au démarrage**|Case à cocher qui inscrit RustPiz au démarrage de Windows pour le compte courant, ou retire cette inscription. Appliquée par **Valider**, puis vérifiée à chaque lancement tant qu'elle est enregistrée (voir ci-dessous). À ne pas confondre avec **Activer la transparence au démarrage** (section Transparence)|
+
+### Lancer au démarrage
+
+Ce réglage agit à deux moments : quand vous cliquez sur **Valider**, et **à
+chaque lancement** de RustPiz. **Tester** et **Fermer** n'ont aucun effet sur
+lui. À l'ouverture de la fenêtre, la case reflète l'état **réel** de Windows
+(registre) : elle est cochée seulement si l'entrée de démarrage pointe vers
+`C:\scripts\RustPiz.exe` et n'est pas désactivée. Si le registre est illisible,
+la case reprend la valeur de `config.toml`.
+
+> ⚠️ **ATTENTION : tant que l'option est enregistrée
+> (`lancer_au_demarrage = true`), le simple fait de lancer un RustPiz situé
+> ailleurs** que `C:\scripts\RustPiz.exe`, **MÊME PLUS ANCIEN**, **remplace le
+> RustPiz installé puis supprime l'exécutable lancé**. Aucune version n'est
+> comparée et aucune confirmation n'est demandée avant la copie. Il en va de même
+> pour un **Valider**, case cochée, depuis cet exécutable, même pour changer un
+> tout autre réglage. Cela vaut aussi pour une option `true` héritée de la
+> v0.7.0, où elle était seulement mémorisée.
+
+#### Vérification à chaque lancement
+
+Les tests sont faits dans cet ordre :
+
+1. `config.toml` contient-il `lancer_au_demarrage = true` ? Sinon (ou si le
+   fichier est absent ou invalide), **rien n'est fait** ;
+2. l'exécutable lancé est-il `C:\scripts\RustPiz.exe` ? Sinon, **installation** :
+   copie dans `C:\scripts` (le fichier de ce nom est remplacé), entrée de
+   démarrage `Run`, message, relance depuis `C:\scripts`, puis suppression de
+   l'exécutable lancé (les étapes et les précautions sont celles décrites
+   ci-dessous pour **Valider**, sauf la réactivation du démarrage). Par
+   précaution contre les boucles, une instance issue de cette relance
+   n'installe jamais ;
+3. si l'exécutable est bien celui de `C:\scripts` : l'entrée `Run` est
+   **ajoutée** si elle est absente, **corrigée** si elle est fausse ; si elle est
+   correcte, rien n'est écrit.
+
+Pour **mettre à jour à la main** : **quittez** RustPiz, puis lancez le nouvel
+exécutable. Si RustPiz tourne déjà, le second lancement ne fait rien. La
+[mise à jour proposée au démarrage](#mises-à-jour) suit ses propres règles
+(elle refuse notamment de remplacer une version plus récente).
+
+**Démarrage désactivé dans le Gestionnaire des tâches** (ou les Paramètres de
+Windows) : au lancement, ce choix est **respecté** (RustPiz ne modifie pas cet
+état, même quand il installe ou écrit l'entrée `Run`). Dans les paramètres, la
+case apparaît alors **décochée** : cocher puis **Valider** réactive le
+démarrage ; **Valider sans la recocher** retire l'entrée de démarrage (et le
+choix de désactivation) et enregistre `lancer_au_demarrage = false` (seule
+exception, si l'entrée `Run` est absente : voir plus bas).
+
+**En cas d'échec au lancement**, un message l'explique (détails dans
+`journal.log`), RustPiz continue de fonctionner, `config.toml` n'est pas modifié :
+l'option reste enregistrée et un **nouvel essai** a lieu au prochain lancement
+avec l'option enregistrée. Un nouvel essai d'installation suppose de relancer un
+exécutable situé hors de `C:\scripts` : si Windows démarre l'ancien exécutable de
+`C:\scripts`, la copie du nouveau n'est pas retentée.
+
+#### À la validation
+
+**Case cochée, RustPiz lancé depuis un autre emplacement.** À la validation :
+
+1. le dossier `C:\scripts` est créé si nécessaire, puis l'exécutable en cours y
+est copié sous le nom `RustPiz.exe` (copie vérifiée ; un fichier existant de ce
+nom est **remplacé**) ;
+2. une entrée `RustPiz` est écrite pour le compte courant dans
+`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (et réactivée si elle
+avait été désactivée) ;
+3. un message annonce la relance ; après **OK**, RustPiz est lancé depuis
+`C:\scripts` et l'instance en cours se ferme ;
+4. la nouvelle instance **supprime définitivement l'exécutable d'origine** (sans
+passer par la corbeille). Il est conservé si la suppression n'est pas sûre ou
+échoue (par exemple : contenu modifié entre-temps, lien, ancienne instance pas
+terminée, icône non créée au premier essai) ; une notification indique le
+résultat.
+
+**Case cochée, RustPiz déjà lancé depuis `C:\scripts\RustPiz.exe`.** Seule
+l'entrée de démarrage est créée, corrigée ou réactivée : rien n'est copié,
+relancé ni supprimé.
+
+**Case décochée puis Valider.** Seule l'entrée de démarrage est retirée (avec son
+état activé / désactivé), même si vous n'avez pas touché à la case, et
+`lancer_au_demarrage = false` est enregistré. L'exécutable, y compris celui de
+`C:\scripts`, n'est pas supprimé. **Seule exception**, qui préserve un nouvel
+essai en attente : si vous **n'avez pas touché** à la case, qu'elle est
+décochée, que `config.toml` contient `lancer_au_demarrage = true` et que l'entrée
+`Run` est **absente** (par exemple après un échec au lancement), **Valider** ne
+touche pas au registre et garde l'option enregistrée. Pour annuler ce nouvel
+essai : cochez puis décochez la case, puis cliquez sur **Valider**.
+
+**En cas d'échec à la validation**, un message l'explique (détails dans
+`journal.log`), RustPiz continue de fonctionner et l'exécutable en cours est
+conservé. Les autres
+réglages restent enregistrés et appliqués, sauf l'effet DWM différé, qui n'est
+pas programmé. Si l'installation ou le registre échoue, la fenêtre reste ouverte
+et la case reprend l'état réel de Windows ; selon l'étape en échec, la copie peut
+déjà se trouver dans `C:\scripts`. Si seul le lancement depuis `C:\scripts`
+échoue (la fenêtre est alors déjà fermée), la copie et l'entrée de démarrage
+restent en place : si le blocage persiste, il se reproduira à la prochaine
+session. Exemples de refus :
+
+* `C:\scripts` est un lien ou une jonction, ou n'est pas un dossier ;
+* `C:\scripts\RustPiz.exe` est un dossier ou un lien ;
+* ce fichier est en cours d'utilisation (par exemple par RustPiz dans une autre
+session Windows) ou protégé en écriture ;
+* il est en lecture seule et possède d'autres noms (liens durs). Dans le cas
+ordinaire, RustPiz retire lui-même l'attribut « Lecture seule ».
+
+#### Avertissement sur le dossier `C:\scripts`
+
+> ⚠️ **Sécurité.** Un dossier créé directement sous `C:\`, comme `C:\scripts`,
+> hérite de droits qui peuvent permettre aux **autres comptes locaux** de
+> modifier son contenu. Ils pourraient alors **remplacer l'exécutable** que vous
+> lancez (notamment à l'ouverture de **votre** session). Ils pourraient peut-être
+> aussi y **déposer une DLL** que Windows chargerait avec lui (hypothèse non
+> vérifiée). RustPiz ne modifie pas les droits de ce dossier.
+>
+> **Le risque ne concerne plus seulement l'option « Lancer au démarrage » : toute
+> mise à jour acceptée installe RustPiz dans ce dossier.** Sur un PC à plusieurs
+> comptes, vérifiez et restreignez les droits de `C:\scripts` (Propriétés →
+> Sécurité) avant d'utiliser l'option ou d'accepter une mise à jour, ou
+> désactivez la vérification des mises à jour.
+>
+> La copie faite par « Lancer au démarrage » conserve la marque « téléchargé
+> d'Internet » (`Zone.Identifier`) de l'exécutable d'origine quand il en a une,
+> et RustPiz ne la retire pas. Windows (SmartScreen, Smart App Control) pourrait
+> donc afficher un avertissement ou bloquer le lancement (comportement non
+> vérifié). Le cas des fichiers installés par la mise à jour est différent (voir
+> [Sécurité des mises à jour](#sécurité-des-mises-à-jour)).
+
+### Section « À propos »
+
+Elle affiche le logo, la version, la licence et le copyright, puis
+l'**emplacement de l'exécutable** en cours (chemin complet, sur plusieurs lignes
+si nécessaire) avec le lien **Copier le chemin**, qui le place dans le
+presse-papiers. Des liens vers le dépôt GitHub et le texte de la GPL-3 s'ouvrent
+dans le navigateur par défaut.
+
 ## Configuration (`%APPDATA%\\RustPiz\\config.toml`)
 
 Tous les réglages de la fenêtre de paramètres sont enregistrés dans ce fichier.
@@ -288,9 +604,13 @@ effet\_fermeture = false
 jelly\_actif = false            # effet Jelly au déplacement des fenêtres
 jelly\_puissance = 50           # 0 à 100
 barre\_active = false          # thème de la barre des tâches
-barre\_theme = "surface"       # identifiant du thème (voir l'onglet)
+barre\_theme = "surface"       # identifiant du thème (section « Barre des tâches »)
 miniatures\_actives = false     # miniatures personnalisées
 miniatures\_taille = 150        # 100 à 300 (%)
+mode_couleur = "systeme"       # fenêtre de paramètres : sombre | clair | systeme
+lancer_au_demarrage = false    # true : vérifié à chaque lancement, peut installer dans C:\scripts (voir « Lancer au démarrage ») ;
+                               # repasser à false à la main ne retire pas une entrée de démarrage existante
+# verifier_mises_a_jour = false  # retirer le « # » : plus de vérification des mises à jour (défaut : true)
 
 \[raccourcis]
 bascule = "Ctrl+Alt+T"         # format : Ctrl/Alt/Shift/Win + touche
@@ -322,8 +642,9 @@ Journalisation
 Les événements et erreurs sont consignés dans `%APPDATA%\\RustPiz\\journal.log`
 (y compris la version de Windows détectée). En cas de comportement inattendu,
 c'est le premier fichier à consulter. Il contient le processus, la classe et le
-début du titre des fenêtres concernées par les animations : relisez-le avant de
-le partager.
+début du titre des fenêtres concernées par les animations, ainsi que le chemin de
+l'exécutable (qui peut contenir le nom de votre compte Windows) : relisez-le avant
+de le partager.
 
 ## Limitations connues
 
@@ -347,6 +668,34 @@ cargo build --release
 
 L'exécutable est généré dans
 `target/x86\_64-pc-windows-gnu/release/rustpiz.exe`.
+
+## Publier une version
+
+La mise à jour automatique n'accepte qu'une release qui respecte toutes ces
+règles.
+
+1. Mettre la **même version** `X.Y.Z` dans `Cargo.toml` et dans
+`assets/app.manifest` (`X.Y.Z.0`) : sinon le build échoue. La ressource de
+version de l'exécutable est générée à partir de `Cargo.toml`.
+2. `cargo build --release`, puis copier l'exécutable sous le nom
+**obligatoire** `rustpiz-vX.Y.Z-windows-x64.exe`.
+3. Créer la release avec l'étiquette `vX.Y.Z`, ni brouillon ni préversion, avec
+ce seul fichier sous ce nom, et la marquer **Latest**.
+4. Vérifier que le `digest` affiché par
+`gh release view vX.Y.Z --json assets` vaut `sha256:` suivi du résultat de
+`sha256sum rustpiz-vX.Y.Z-windows-x64.exe`. Sans `digest`, la release est
+refusée.
+
+À respecter ensuite :
+
+* **ne jamais remplacer** le fichier d'une release publiée (publier une nouvelle
+version) ;
+* **ne jamais marquer Latest** une version inférieure à la précédente ;
+* il est recommandé d'activer les **releases immuables** du dépôt ;
+* les releases **0.7.2 et antérieures** ne sont pas installables par la mise à
+jour (elles n'ont pas de ressource de version) ;
+* **ne jamais publier un build de test** (exécutable construit avec un numéro de
+version factice pour essayer la mise à jour).
 
 ## Licence
 

@@ -4,7 +4,7 @@
 //! par `build.rs`) et les 54 thèmes sont embarqués dans l'exécutable.
 //!
 //! La logique utile de RustHawk est portée ici et branchée aux réglages
-//! (onglets « barre des tâches » et « miniatures »). Sous-modules :
+//! (sections « Barre des tâches » et « Miniatures » des paramètres). Sous-modules :
 //! - [`bilan`] (pur) : lecture du rapport d'état (thème réellement appliqué ?) ;
 //! - [`decision`] (pur) : décisions, génération d'`active.json`, empreinte,
 //!   compilation de thème ;

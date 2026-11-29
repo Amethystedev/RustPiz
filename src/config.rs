@@ -12,6 +12,7 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use crate::animations::EffetAnimation;
+use crate::apparence::ModeCouleur;
 use crate::explorer;
 use crate::logging;
 use crate::themes_barre;
@@ -54,6 +55,23 @@ pub struct Config {
     pub miniatures_actives: bool,
     /// Taille des miniatures, en % (100 à 300).
     pub miniatures_taille: u32,
+    /// Mode de couleur de la fenêtre de paramètres (v0.7.0) : `"sombre"`,
+    /// `"clair"` ou `"systeme"` (défaut ; valeur inconnue -> `"systeme"`).
+    pub mode_couleur: ModeCouleur,
+    /// « Lancer au démarrage » (section Options, v0.7.1, module
+    /// `installation`) : appliqué par « Valider » et, si vrai, vérifié à
+    /// chaque lancement (v0.7.2) : RustPiz est inscrit au démarrage depuis
+    /// `C:\scripts\RustPiz.exe` (copié et relancé s'il tourne ailleurs).
+    /// Après un échec de « Valider », l'état réel du registre est réécrit
+    /// ici ; un échec au lancement ne modifie pas cette clé. Ne pas
+    /// confondre avec `activer_au_demarrage` (transparence active au
+    /// lancement de RustPiz).
+    pub lancer_au_demarrage: bool,
+    /// Vérification des mises à jour au démarrage (v0.8.0, module `maj`) :
+    /// si vrai (défaut), la dernière release GitHub est consultée au
+    /// lancement et une version plus récente est proposée (Oui / Non).
+    /// Pas dans la fenêtre de paramètres : ligne commentée du modèle.
+    pub verifier_mises_a_jour: bool,
     /// Clé cachée (absente du modèle par défaut, v0.4.7) : si vrai, la
     /// transition native d'apparition de DWM est désactivée pendant une
     /// ouverture animée (`DWMWA_TRANSITIONS_FORCEDISABLED`, dès la création
@@ -140,6 +158,9 @@ impl Default for Config {
             barre_theme: themes_barre::THEME_DEFAUT.to_string(),
             miniatures_actives: false,
             miniatures_taille: MINIATURES_TAILLE_DEFAUT,
+            mode_couleur: ModeCouleur::Systeme,
+            lancer_au_demarrage: false,
+            verifier_mises_a_jour: true,
             desactiver_transition_dwm: true,
             raccourcis: Raccourcis::default(),
             exclusions_classes: explorer::classes_exclues_defaut(),
@@ -239,7 +260,7 @@ jelly_puissance = 50
 # Barre des tâches personnalisée : si true, le thème ci-dessous est appliqué
 # à l'Explorateur (Windows 11) via la DLL d'intégration injectée dans explorer.
 # Thème : identifiant parmi ceux proposés dans la fenêtre de paramètres
-# (onglet « Param Barre des Taches »), par exemple "surface", "liquidglass",
+# (section « Barre des tâches »), par exemple "surface", "liquidglass",
 # "windows7", "winxp". Un identifiant inconnu est remplacé par "surface".
 barre_active = false
 barre_theme = "surface"
@@ -249,6 +270,23 @@ barre_theme = "surface"
 # Taille en % : de 100 à 300.
 miniatures_actives = false
 miniatures_taille = 150
+
+# Mode de couleur de la fenêtre de paramètres : "sombre", "clair" ou
+# "systeme" (suit le mode des applications de Windows).
+mode_couleur = "systeme"
+
+# Lancer au démarrage de Windows depuis C:\scripts\RustPiz.exe : à régler
+# de préférence dans la fenêtre de paramètres (Options). Si true, RustPiz
+# le vérifie à chaque lancement : il s'installe dans C:\scripts s'il tourne
+# ailleurs et rétablit l'entrée de démarrage. Passer cette ligne à false à
+# la main ne retire pas une entrée existante (la fenêtre de paramètres le
+# fait).
+lancer_au_demarrage = false
+
+# Vérification des mises à jour au démarrage (dernière version publiée sur
+# GitHub, proposée par une boîte Oui / Non ; activée par défaut). Pour la
+# désactiver, retirer le « # » de la ligne suivante.
+# verifier_mises_a_jour = false
 
 [raccourcis]
 # Format : Modificateurs+Touche. Modificateurs : Ctrl, Alt, Shift, Win.
@@ -682,6 +720,11 @@ pub struct Parametres {
     pub miniatures_actives: bool,
     /// Taille en % ; bornée à 100-300 à l'écriture.
     pub miniatures_taille: u32,
+    /// Mode de couleur de la fenêtre de paramètres (v0.7.0).
+    pub mode_couleur: ModeCouleur,
+    /// « Lancer au démarrage » (v0.7.1) : appliqué à Windows par
+    /// « Valider » (voir `Config::lancer_au_demarrage`).
+    pub lancer_au_demarrage: bool,
     pub raccourcis: Raccourcis,
 }
 
@@ -704,6 +747,8 @@ impl Parametres {
         base.miniatures_taille = self
             .miniatures_taille
             .clamp(MINIATURES_TAILLE_MIN, MINIATURES_TAILLE_MAX);
+        base.mode_couleur = self.mode_couleur;
+        base.lancer_au_demarrage = self.lancer_au_demarrage;
         base.raccourcis = self.raccourcis.clone();
         base
     }
@@ -732,6 +777,8 @@ fn maj_parametres(contenu: &str, p: &Parametres) -> String {
                 .clamp(MINIATURES_TAILLE_MIN, MINIATURES_TAILLE_MAX)
                 .to_string(),
         ),
+        ("mode_couleur", chaine_toml(p.mode_couleur.nom_config())),
+        ("lancer_au_demarrage", p.lancer_au_demarrage.to_string()),
     ];
     let contenu = maj_cles_racine(contenu, &racine);
     let raccourcis = [
@@ -789,6 +836,34 @@ pub fn enregistrer_parametres(p: &Parametres) -> Result<(), String> {
     }
     ecrire_atomique(&chemin, &nouveau)?;
     logging::info("Paramètres enregistrés dans config.toml (fenêtre de paramètres).");
+    Ok(())
+}
+
+/// Met à jour la seule clé `lancer_au_demarrage` (fonction pure).
+fn maj_lancer_au_demarrage(contenu: &str, valeur: bool) -> String {
+    maj_cles_racine(contenu, &[("lancer_au_demarrage", valeur.to_string())])
+}
+
+/// Enregistre la seule clé `lancer_au_demarrage` (état réel du démarrage
+/// après un échec de l'installation, v0.7.1) : une lecture, relecture du
+/// résultat, une écriture atomique (comme [`enregistrer_parametres`]).
+pub fn enregistrer_lancer_au_demarrage(valeur: bool) -> Result<(), String> {
+    let chemin = chemin_config();
+    let contenu = if chemin.exists() {
+        fs::read_to_string(&chemin)
+            .map_err(|e| format!("Impossible de lire {} : {e}", chemin.display()))?
+    } else {
+        TOML_DEFAUT.to_string()
+    };
+    let nouveau = maj_lancer_au_demarrage(&contenu, valeur);
+    if let Err(e) = toml::from_str::<Config>(&nouveau) {
+        return Err(format!("Enregistrement refusé : le fichier modifié serait invalide ({e})"));
+    }
+    if let Some(dossier) = chemin.parent() {
+        let _ = fs::create_dir_all(dossier);
+    }
+    ecrire_atomique(&chemin, &nouveau)?;
+    logging::info(&format!("config.toml : lancer_au_demarrage = {valeur} (état réel du démarrage)."));
     Ok(())
 }
 
@@ -999,6 +1074,8 @@ mod tests {
             barre_theme: "liquidglass-legacy-alternate".to_string(),
             miniatures_actives: true,
             miniatures_taille: 225,
+            mode_couleur: ModeCouleur::Sombre,
+            lancer_au_demarrage: true,
             raccourcis: Raccourcis {
                 bascule: "Ctrl+Shift+F9".to_string(),
                 augmenter: "Alt+PageHaut".to_string(),
@@ -1016,6 +1093,8 @@ mod tests {
         assert!(c.barre_active && c.miniatures_actives);
         assert_eq!(c.barre_theme, "liquidglass-legacy-alternate");
         assert_eq!(c.miniatures_taille, 225);
+        assert_eq!(c.mode_couleur, ModeCouleur::Sombre);
+        assert!(c.lancer_au_demarrage);
         assert_eq!(c.raccourcis.bascule, "Ctrl+Shift+F9");
         assert_eq!(c.raccourcis.augmenter, "Alt+PageHaut");
         assert_eq!(c.raccourcis.diminuer, "Win+Alt+Bas");
@@ -1202,5 +1281,154 @@ mod tests {
         assert_eq!(c.miniatures_taille, 100);
         assert_eq!(r2.matches("barre_theme = ").count(), 1);
         assert_eq!(maj_parametres(&r2, &p), r2);
+    }
+
+    #[test]
+    fn verifier_mises_a_jour_par_defaut_et_preserve() {
+        assert!(Config::default().verifier_mises_a_jour);
+        let c: Config = toml::from_str(TOML_DEFAUT).expect("TOML_DEFAUT doit se parser");
+        assert!(c.verifier_mises_a_jour);
+        // Ligne commentée du modèle, avant la première table.
+        let pos = TOML_DEFAUT.find("# verifier_mises_a_jour = false").expect("ligne commentée");
+        assert!(pos < TOML_DEFAUT.find("[raccourcis]").expect("table présente"));
+        assert_eq!(TOML_DEFAUT.matches("verifier_mises_a_jour").count(), 1);
+        let c: Config = toml::from_str("opacite_defaut = 70\n").expect("parse");
+        assert!(c.verifier_mises_a_jour);
+        let c: Config = toml::from_str("verifier_mises_a_jour = false\n").expect("parse");
+        assert!(!c.verifier_mises_a_jour);
+        assert!(toml::from_str::<Config>("verifier_mises_a_jour = \"non\"\n").is_err());
+        // « Valider » (enregistrer_parametres) ne l'efface pas.
+        let p = parametres_exemple();
+        let decommente = TOML_DEFAUT.replace("# verifier_mises_a_jour = false", "verifier_mises_a_jour = false");
+        let r = maj_parametres(&decommente, &p);
+        assert!(r.contains("\nverifier_mises_a_jour = false\n"), "{r}");
+        let c: Config = toml::from_str(&r).expect("parse");
+        assert!(!c.verifier_mises_a_jour);
+        let r = maj_parametres(TOML_DEFAUT, &p);
+        assert!(r.contains("# verifier_mises_a_jour = false"));
+        assert!(toml::from_str::<Config>(&r).expect("parse").verifier_mises_a_jour);
+        // Le test temporaire (« Tester ») le conserve aussi.
+        let base = Config { verifier_mises_a_jour: false, ..Config::default() };
+        assert!(!p.appliquer_a(base).verifier_mises_a_jour);
+    }
+
+    #[test]
+    fn mode_couleur_et_lancer_par_defaut() {
+        let d = Config::default();
+        assert_eq!(d.mode_couleur, ModeCouleur::Systeme);
+        assert!(!d.lancer_au_demarrage);
+        let c: Config = toml::from_str(TOML_DEFAUT).expect("TOML_DEFAUT doit se parser");
+        assert_eq!(c.mode_couleur, ModeCouleur::Systeme);
+        assert!(!c.lancer_au_demarrage);
+        // Clés à la racine, avant la première table, une seule fois.
+        let table = TOML_DEFAUT.find("[raccourcis]").expect("table présente");
+        for cle in ["mode_couleur = \"systeme\"", "lancer_au_demarrage = false"] {
+            let pos = TOML_DEFAUT.find(cle).expect("clé présente");
+            assert!(pos < table, "{cle} doit précéder [raccourcis]");
+            assert_eq!(TOML_DEFAUT.matches(cle).count(), 1);
+        }
+        assert!(!TOML_DEFAUT.contains("Param "));
+    }
+
+    #[test]
+    fn ancienne_config_sans_mode_couleur() {
+        // Config v0.6.x : les nouvelles clés prennent leurs défauts.
+        let c: Config = toml::from_str(
+            "opacite_defaut = 70\nactiver_au_demarrage = false\n\n[raccourcis]\nbascule = \"Ctrl+Alt+T\"\n",
+        )
+        .expect("parse");
+        assert_eq!(c.mode_couleur, ModeCouleur::Systeme);
+        assert!(!c.lancer_au_demarrage);
+        assert!(!c.activer_au_demarrage);
+    }
+
+    #[test]
+    fn mode_couleur_lu_inconnu_ou_invalide() {
+        for (src, attendu) in [
+            ("mode_couleur = \"sombre\"\n", ModeCouleur::Sombre),
+            ("mode_couleur = \"clair\"\n", ModeCouleur::Clair),
+            ("mode_couleur = \"systeme\"\n", ModeCouleur::Systeme),
+            ("mode_couleur = \" Sombre \"\n", ModeCouleur::Sombre),
+            ("mode_couleur = \"violet\"\n", ModeCouleur::Systeme),
+        ] {
+            let c: Config = toml::from_str(src).expect("parse");
+            assert_eq!(c.mode_couleur, attendu, "{src}");
+        }
+        // Non-chaîne : fichier invalide (les défauts seront utilisés par `charger`).
+        assert!(toml::from_str::<Config>("mode_couleur = 1\n").is_err());
+        assert!(toml::from_str::<Config>("lancer_au_demarrage = \"oui\"\n").is_err());
+        let c: Config = toml::from_str("lancer_au_demarrage = true\n").expect("parse");
+        assert!(c.lancer_au_demarrage);
+    }
+
+    #[test]
+    fn ecriture_mode_couleur_et_lancer() {
+        // Ancienne config : insertion avant la table, puis remplacement sur place.
+        let src = "opacite_defaut = 80\n\n[raccourcis]\nbascule = \"Ctrl+Alt+T\"\n";
+        let mut p = parametres_exemple();
+        for mode in ModeCouleur::TOUS {
+            for lancer in [false, true] {
+                p.mode_couleur = mode;
+                p.lancer_au_demarrage = lancer;
+                let r = maj_parametres(src, &p);
+                let c: Config = toml::from_str(&r).expect("parse");
+                assert_eq!(c.mode_couleur, mode);
+                assert_eq!(c.lancer_au_demarrage, lancer);
+                let table = r.find("[raccourcis]").expect("table");
+                assert!(r.find("mode_couleur = ").expect("clé") < table);
+                assert!(r.find("lancer_au_demarrage = ").expect("clé") < table);
+                assert_eq!(r.matches("mode_couleur = ").count(), 1);
+                assert_eq!(r.matches("lancer_au_demarrage = ").count(), 1);
+                // Idempotent, et remplacement sur place depuis le modèle par défaut.
+                assert_eq!(maj_parametres(&r, &p), r);
+                let d = maj_parametres(TOML_DEFAUT, &p);
+                assert_eq!(d.matches("mode_couleur = ").count(), 1);
+                assert!(d.contains(&format!("mode_couleur = \"{}\"\n", mode.nom_config())));
+                assert!(d.contains(&format!("lancer_au_demarrage = {lancer}\n")));
+                // Le commentaire du modèle est conservé.
+                assert!(d.contains("# Mode de couleur de la fenêtre de paramètres"));
+            }
+        }
+    }
+
+    #[test]
+    fn enregistrer_une_seule_cle() {
+        // Seule la clé change ; le reste du fichier (commentaires, autres
+        // clés, tables) est conservé à l'identique.
+        let src = "# entête\r\nopacite_defaut = 70\r\nlancer_au_demarrage = true # note\r\n\r\n[raccourcis]\r\nbascule = \"Ctrl+Alt+T\"\r\n";
+        let r = maj_lancer_au_demarrage(src, false);
+        let c: Config = toml::from_str(&r).expect("parse");
+        assert!(!c.lancer_au_demarrage);
+        assert_eq!(c.opacite_defaut, 70);
+        assert_eq!(c.raccourcis.bascule, "Ctrl+Alt+T");
+        assert!(r.contains("# entête\r\nopacite_defaut = 70\r\n") && r.contains("\r\n[raccourcis]\r\n"));
+        assert_eq!(r.matches("lancer_au_demarrage").count(), 1);
+        // Clé absente : insérée avant la table ; idempotent.
+        let src = "opacite_defaut = 80\n\n[raccourcis]\nbascule = \"Ctrl+Alt+T\"\n";
+        let r = maj_lancer_au_demarrage(src, true);
+        assert!(r.find("lancer_au_demarrage = true").expect("clé") < r.find("[raccourcis]").expect("table"));
+        assert_eq!(maj_lancer_au_demarrage(&r, true), r);
+        // Modèle par défaut : remplacement sur place, toujours valide.
+        for v in [false, true] {
+            let d = maj_lancer_au_demarrage(TOML_DEFAUT, v);
+            let c: Config = toml::from_str(&d).expect("parse");
+            assert_eq!(c.lancer_au_demarrage, v);
+            assert_eq!(d.matches("lancer_au_demarrage = ").count(), 1);
+        }
+    }
+
+    #[test]
+    fn appliquer_a_reprend_mode_et_lancer() {
+        let mut p = parametres_exemple();
+        p.mode_couleur = ModeCouleur::Clair;
+        p.lancer_au_demarrage = true;
+        let c = p.appliquer_a(Config::default());
+        assert_eq!(c.mode_couleur, ModeCouleur::Clair);
+        assert!(c.lancer_au_demarrage);
+        // Les autres champs de la base (profils, exclusions) sont conservés.
+        let base = Config { profils: vec![Profil::default()], ..Config::default() };
+        let c = p.appliquer_a(base);
+        assert_eq!(c.profils.len(), 1);
+        verifier_exemple(&Config { mode_couleur: ModeCouleur::Sombre, ..c });
     }
 }

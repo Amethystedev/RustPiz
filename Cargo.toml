@@ -1,6 +1,6 @@
 [package]
 name = "rustpiz"
-version = "0.6.2"
+version = "0.8.1"
 edition = "2021"
 description = "RustPiz — effets de fenêtres pour Windows 11 : transparence, effets DWM, animations et Jelly (Win32 natif)"
 license = "GPL-3.0-only"
@@ -50,6 +50,17 @@ windows = { version = "0.62", features = [
     # v0.6.1 : détection d'une session RustHawk active dans explorer (son tube
     # de contrôle `\\.\pipe\rusthawk.<pid>`, sans s'y connecter) : WaitNamedPipeW.
     "Win32_System_Pipes",
+    # v0.7.1 : « Lancer au démarrage » (installation dans C:\scripts : identité
+    # des fichiers, copie vérifiée, remplacement, suppression sûre) et
+    # « Copier le chemin » (presse-papiers CF_UNICODETEXT, mémoire globale).
+    "Win32_Storage_FileSystem",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    # v0.8.0 : mise à jour depuis les releases GitHub (requêtes HTTPS
+    # WinHTTP, SHA-256 et aléa par BCrypt).
+    "Win32_Networking_WinHttp",
+    "Win32_Security_Cryptography",
 ] }
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"

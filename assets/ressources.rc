@@ -1,6 +1,10 @@
 // Ressources Windows embarquées dans l'exécutable (compilées par windres).
 // 1 : icône de l'application (systray + icône du fichier .exe).
 // RT_MANIFEST (24) : manifeste de compatibilité et de styles visuels.
+// VERSIONINFO (v0.8.0) : généré par build.rs dans OUT_DIR/version.rc depuis
+// la version de Cargo.toml (windres --include-dir OUT_DIR) ; reconnu par la
+// mise à jour (ProductName « RustPiz », version == étiquette de la release).
 
 1 ICON "assets/icon.ico"
 1 24  "assets/app.manifest"
+#include "version.rc"
