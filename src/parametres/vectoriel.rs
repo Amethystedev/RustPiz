@@ -197,6 +197,29 @@ impl Toile {
         Toile { largeur, hauteur, octets: vec![0; taille] }
     }
 
+    /// Toile calculée pixel par pixel (v0.8.3 : dégradés de la roue des
+    /// couleurs) : `pixel(x, y)` renvoie la couleur NON prémultipliée et
+    /// l'opacité (0 à 1) du pixel, prémultipliée ici.
+    pub fn depuis_pixels(largeur: u32, hauteur: u32, mut pixel: impl FnMut(u32, u32) -> (CouleurA, f32)) -> Self {
+        let mut t = Toile::new(largeur, hauteur);
+        for y in 0..hauteur {
+            for x in 0..largeur {
+                let (c, couverture) = pixel(x, y);
+                let a = (c.a as f32 / 255.0) * couverture.clamp(0.0, 1.0);
+                if a <= 0.0 {
+                    continue;
+                }
+                let i = (y as usize * largeur as usize + x as usize) * 4;
+                let pre = |v: u8| (v as f32 * a).round().clamp(0.0, 255.0) as u8;
+                t.octets[i] = pre(c.b);
+                t.octets[i + 1] = pre(c.g);
+                t.octets[i + 2] = pre(c.r);
+                t.octets[i + 3] = (255.0 * a).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+        t
+    }
+
     pub fn largeur(&self) -> u32 {
         self.largeur
     }
@@ -419,5 +442,16 @@ mod tests {
         assert_eq!(c.attenuee(0.5).a, 128);
         assert_eq!(c.attenuee(2.0).a, 255);
         assert_eq!(CouleurA::avec_alpha(Couleur::hex(0), 7).a, 7);
+    }
+
+    #[test]
+    fn toile_par_pixels() {
+        let t = Toile::depuis_pixels(3, 2, |x, y| {
+            (CouleurA { r: 200, g: 100, b: 50, a: 255 }, if (x, y) == (1, 1) { 0.5 } else if x == 0 { 1.0 } else { 0.0 })
+        });
+        assert_eq!(t.pixel(0, 0), Some([50, 100, 200, 255]));
+        assert_eq!(t.pixel(2, 0), Some([0, 0, 0, 0]));
+        assert_eq!(t.pixel(1, 1), Some([25, 50, 100, 128]));
+        assert_eq!(Toile::depuis_pixels(0, 5, |_, _| (CouleurA { r: 0, g: 0, b: 0, a: 255 }, 1.0)).octets().len(), 0);
     }
 }

@@ -20,15 +20,20 @@ use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_R
 use windows::Win32::UI::Controls::{GetComboBoxInfo, SetWindowTheme, COMBOBOXINFO};
 use windows::Win32::UI::WindowsAndMessaging::GetDlgItem;
 
-use super::dessin::{creer_ressources, installer_ressources, theme_courant};
-use super::ids::{ID_DEFILEMENT, LISTES};
-use crate::apparence::{theme_effectif, ModeCouleur, Theme};
+use super::dessin::{apparence_courante, creer_ressources, installer_ressources};
+use super::ids::{CURSEURS, ID_DEFILEMENT, LISTES};
+use crate::accent::formater_hex;
+use crate::apparence::{theme_effectif, Couleur, ModeCouleur, Theme};
 use crate::logging;
 
 thread_local! {
     /// Mode de couleur de la fenêtre : celui de config.toml à l'ouverture,
     /// puis le dernier testé (« Tester »).
     pub(super) static MODE: Cell<ModeCouleur> = const { Cell::new(ModeCouleur::Systeme) };
+    /// Couleur d'accentuation de la fenêtre (v0.8.3) : celle de config.toml
+    /// à l'ouverture, puis la dernière testée (« Tester ») ; `None` : celle
+    /// du thème.
+    pub(super) static ACCENT: Cell<Option<Couleur>> = const { Cell::new(None) };
     /// Échecs déjà journalisés (bit 0 : barre de titre, bit 1 : listes,
     /// bit 2 : ressources), pour ne pas répéter le même avertissement.
     static SIGNALES: Cell<u8> = const { Cell::new(0) };
@@ -106,14 +111,16 @@ pub(super) unsafe fn habiller_listes(hwnd: HWND, theme: Theme) {
     }
 }
 
-/// Installe les ressources du thème voulu (sans toucher aux fenêtres).
-/// Faux si elles n'ont pas pu être créées (les précédentes sont gardées).
+/// Installe les ressources du thème voulu et de la couleur d'accentuation
+/// ([`ACCENT`]) (sans toucher aux fenêtres). Faux si elles n'ont pas pu être
+/// créées (les précédentes sont gardées).
 pub(super) unsafe fn preparer_theme() -> bool {
     let voulu = theme_voulu();
-    if theme_courant() == Some(voulu) {
+    let accent = ACCENT.with(|a| a.get());
+    if apparence_courante() == Some((voulu, accent)) {
         return true;
     }
-    match creer_ressources(voulu) {
+    match creer_ressources(voulu, accent) {
         Some(r) => {
             installer_ressources(r);
             true
@@ -125,29 +132,73 @@ pub(super) unsafe fn preparer_theme() -> bool {
     }
 }
 
-/// Applique le thème voulu à la fenêtre ouverte, s'il diffère du thème
-/// courant : nouvelles ressources (les anciennes ne sont détruites qu'après
-/// l'installation), barre de titre, listes dépliées, puis peinture complète
-/// (fond, cadre et tous les contrôles).
+/// Applique le thème voulu et la couleur d'accentuation à la fenêtre
+/// ouverte, s'ils diffèrent des courants : nouvelles ressources (les
+/// anciennes ne sont détruites qu'après l'installation), barre de titre,
+/// listes dépliées, sélecteur de couleur (une « couleur du thème » suit le
+/// nouveau thème), puis peinture complète (fond, cadre et tous les
+/// contrôles).
 pub(super) unsafe fn appliquer_theme(hwnd: HWND) {
-    let avant = theme_courant();
+    let avant = apparence_courante();
     if !preparer_theme() {
         return;
     }
-    let Some(apres) = theme_courant() else { return };
-    if avant == Some(apres) {
+    let Some((apres, accent)) = apparence_courante() else { return };
+    if avant == Some((apres, accent)) {
         return;
     }
-    barre_de_titre(hwnd, apres);
-    habiller_listes(hwnd, apres);
+    if avant.map(|(t, _)| t) != Some(apres) {
+        barre_de_titre(hwnd, apres);
+        habiller_listes(hwnd, apres);
+        super::selecteur::theme_change(hwnd, apres);
+    }
     let _ = RedrawWindow(
         Some(hwnd),
         None,
         None,
         RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW,
     );
+    redessiner_curseurs(hwnd);
     logging::info(&format!(
-        "Paramètres : thème {} appliqué.",
-        if apres == Theme::Sombre { "sombre" } else { "clair" }
+        "Paramètres : thème {} appliqué, couleur d'accentuation {}.",
+        if apres == Theme::Sombre { "sombre" } else { "clair" },
+        accent.map_or_else(|| "du thème".to_string(), formater_hex)
     ));
+}
+
+/// Force le repeint de tous les curseurs (visibles ou non, y compris celui
+/// de la page « Transparence », sinon laissé à l'ancienne couleur d'accent) :
+/// `TBM_SETPOS` à la position courante fait recalculer et redessiner le
+/// rail et le pouce par le contrôle, puis invalidation complète.
+pub(super) unsafe fn redessiner_curseurs(hwnd: HWND) {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::Graphics::Gdi::UpdateWindow;
+    use windows::Win32::UI::Controls::{TBM_SETPOS, TBM_SETRANGE};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SendMessageW, SetWindowPos, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        SWP_NOZORDER, WM_THEMECHANGED,
+    };
+    for id in CURSEURS {
+        let Ok(h) = GetDlgItem(Some(hwnd), id) else { continue };
+        // Le contrôle recalcule son état interne (thème, plage, position) :
+        // un simple repeint pouvait laisser l'ancienne couleur en test.
+        let _ = SendMessageW(h, WM_THEMECHANGED, None, None);
+        // TBM_GETPOS = WM_USER (1024), TBM_GETRANGEMIN/MAX = 1025/1026.
+        let pos = SendMessageW(h, 1024, None, None).0;
+        let min = SendMessageW(h, 1025, None, None).0;
+        let max = SendMessageW(h, 1026, None, None).0;
+        let _ = SendMessageW(h, TBM_SETRANGE, Some(WPARAM(0)), Some(LPARAM((max << 16) | (min & 0xFFFF))));
+        let _ = SendMessageW(h, TBM_SETPOS, Some(WPARAM(1)), Some(LPARAM(pos)));
+        let _ = SetWindowPos(
+            h,
+            None,
+            0,
+            0,
+            0,
+            0,
+            SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+        let _ = RedrawWindow(Some(h), None, None, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME);
+        let _ = UpdateWindow(h);
+    }
 }

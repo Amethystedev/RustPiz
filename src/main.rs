@@ -13,6 +13,7 @@
 
 #![windows_subsystem = "windows"]
 
+mod accent;
 mod animations;
 mod apparence;
 mod barre;

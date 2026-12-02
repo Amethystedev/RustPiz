@@ -6,8 +6,8 @@
 > Le rôle de l'humain s'est limité à décrire les besoins, tester l'application
 > sous Windows et valider (ou non) chaque version.
 
-> ✅ **État : tout fonctionne.** La v0.8.1 a été essayée sous Windows 11 et
-> validée, y compris la mise à jour automatique.
+> ✅ **État : tout fonctionne.** La v0.8.3 a été essayée sous Windows 11 et
+> validée. La mise à jour automatique est elle aussi validée.
 
 **RustPiz** (contraction de *Rust* et *Compiz*) est une application Windows native
 en **Rust** qui habille les fenêtres de Windows 11 d'effets modernes, le tout
@@ -461,6 +461,7 @@ approximations et six familles chargent des images depuis Internet.
 |Réglage|Description|
 |-|-|
 |**Mode de couleur**|**Mode sombre**, **Mode clair** ou **Mode du système** (par défaut : suit le mode des applications de Windows, même pendant que la fenêtre est ouverte). Le choix est appliqué avec **Tester** ou **Valider** ; le thème ne concerne que la fenêtre de paramètres|
+|**Couleur d'accentuation**|Couleur des boutons, interrupteurs, curseurs, case à cocher, éléments actifs du menu et liens de la fenêtre de paramètres. Sélecteur intégré : **roue des couleurs** (teinte / saturation) avec barre de luminosité, champ pour **taper le code hexadécimal** (`#RRGGBB`, `RGB`, `#` facultatif), **favoris** (12 au plus : « Ajouter aux favoris », « Retirer des favoris », ou `Suppr` sur un favori) et bouton **Réinitialiser** (couleur du thème : #4CC2FF en sombre, #0078D4 en clair). Appliquée avec **Tester** (temporairement) ou **Valider** (enregistrée) ; **Fermer** après un test revient à la couleur enregistrée. Le texte posé sur l'accent est noir ou blanc selon le contraste, et la fenêtre peut afficher une variante légèrement ajustée de la couleur choisie pour rester lisible|
 |**Lancer au démarrage**|Case à cocher qui inscrit RustPiz au démarrage de Windows pour le compte courant, ou retire cette inscription. Appliquée par **Valider**, puis vérifiée à chaque lancement tant qu'elle est enregistrée (voir ci-dessous). À ne pas confondre avec **Activer la transparence au démarrage** (section Transparence)|
 
 ### Lancer au démarrage
@@ -618,6 +619,8 @@ barre_theme = "surface"       # identifiant du thème (section « Barre des tâc
 miniatures_actives = false     # miniatures personnalisées
 miniatures_taille = 150        # 100 à 300 (%)
 mode_couleur = "systeme"       # fenêtre de paramètres : sombre | clair | systeme
+couleur_accent = ""            # accent de la fenêtre de paramètres : "#RRGGBB" ; vide = couleur du thème
+couleurs_favorites = []        # favoris du sélecteur, ex. ["#FF2AA0", "#1AFFA6"] (12 au plus)
 lancer_au_demarrage = false    # true : vérifié à chaque lancement, peut installer dans C:\scripts (voir « Lancer au démarrage ») ;
                                # repasser à false à la main ne retire pas une entrée de démarrage existante
 # verifier_mises_a_jour = false  # retirer le « # » : plus de vérification des mises à jour (défaut : true)

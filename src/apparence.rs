@@ -10,7 +10,10 @@
 //! - [`Palette`] / [`palette`] : couleurs de chaque thème (contrastes WCAG
 //!   vérifiés par les tests) ;
 //! - [`est_changement_theme`] : reconnaissance du `WM_SETTINGCHANGE`
-//!   « ImmersiveColorSet » (changement du thème de Windows).
+//!   « ImmersiveColorSet » (changement du thème de Windows) ;
+//! - [`palette_accentuee`] (v0.8.3) : palette d'un thème recolorée avec la
+//!   couleur d'accentuation choisie par l'utilisateur (clé `couleur_accent`),
+//!   variantes dérivées et contrastes garantis (voir la fonction).
 //!
 //! La portée du thème est la fenêtre de paramètres uniquement.
 
@@ -109,7 +112,7 @@ pub fn est_changement_theme(zone: &str) -> bool {
 }
 
 /// Couleur opaque sRGB.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Couleur {
     pub r: u8,
     pub g: u8,
@@ -131,9 +134,8 @@ impl Couleur {
         self.r as u32 | (self.g as u32) << 8 | (self.b as u32) << 16
     }
 
-    /// Luminance relative WCAG 2.x (0 = noir, 1 = blanc). Sert aux tests
-    /// de contraste de la palette.
-    #[cfg(test)]
+    /// Luminance relative WCAG 2.x (0 = noir, 1 = blanc) : contrastes de la
+    /// palette (couleur d'accentuation, v0.8.3).
     pub fn luminance(self) -> f64 {
         fn canal(c: u8) -> f64 {
             let c = c as f64 / 255.0;
@@ -145,11 +147,21 @@ impl Couleur {
         }
         0.2126 * canal(self.r) + 0.7152 * canal(self.g) + 0.0722 * canal(self.b)
     }
+
+    /// Mélange linéaire (sRGB, par canal) vers `autre` : `t` = 0 donne
+    /// `self`, 1 donne `autre` (borné à 0..=1).
+    pub fn melange(self, autre: Couleur, t: f64) -> Couleur {
+        let t = t.clamp(0.0, 1.0);
+        let canal = |a: u8, b: u8| (a as f64 + (b as f64 - a as f64) * t).round().clamp(0.0, 255.0) as u8;
+        Couleur { r: canal(self.r, autre.r), g: canal(self.g, autre.g), b: canal(self.b, autre.b) }
+    }
 }
 
-/// Rapport de contraste WCAG entre deux couleurs (1 à 21). Sert aux tests
-/// de la palette.
-#[cfg(test)]
+/// Noir et blanc purs.
+pub const NOIR: Couleur = Couleur::hex(0x000000);
+pub const BLANC: Couleur = Couleur::hex(0xFFFFFF);
+
+/// Rapport de contraste WCAG entre deux couleurs (1 à 21).
 pub fn contraste(a: Couleur, b: Couleur) -> f64 {
     let (la, lb) = (a.luminance(), b.luminance());
     let (clair, sombre) = if la >= lb { (la, lb) } else { (lb, la) };
@@ -187,6 +199,8 @@ pub struct Palette {
     pub accent: Couleur,
     /// Accent survolé.
     pub accent_survol: Couleur,
+    /// Accent pressé (bouton primaire enfoncé, v0.8.3).
+    pub accent_presse: Couleur,
     /// Texte posé sur un fond d'accent (bouton primaire).
     pub texte_sur_accent: Couleur,
     /// Texte en couleur d'accent (entrée sélectionnée, liens).
@@ -218,6 +232,7 @@ const SOMBRE: Palette = Palette {
     texte_desactive: Couleur::hex(0x6E6E6E),
     accent: Couleur::hex(0x4CC2FF),
     accent_survol: Couleur::hex(0x47B1E8),
+    accent_presse: Couleur::hex(0x42A1D2),
     texte_sur_accent: Couleur::hex(0x000000),
     accent_texte: Couleur::hex(0x4CC2FF),
     erreur: Couleur::hex(0xFF6B5E),
@@ -242,6 +257,7 @@ const CLAIR: Palette = Palette {
     texte_desactive: Couleur::hex(0xA0A0A0),
     accent: Couleur::hex(0x0078D4),
     accent_survol: Couleur::hex(0x005FB8),
+    accent_presse: Couleur::hex(0x004A94),
     texte_sur_accent: Couleur::hex(0xFFFFFF),
     accent_texte: Couleur::hex(0x005FB8),
     erreur: Couleur::hex(0xC42B1C),
@@ -255,6 +271,88 @@ pub const fn palette(theme: Theme) -> Palette {
     match theme {
         Theme::Sombre => SOMBRE,
         Theme::Clair => CLAIR,
+    }
+}
+
+/// Accent par défaut d'un thème (#4CC2FF en sombre, #0078D4 en clair).
+pub const fn accent_defaut(theme: Theme) -> Couleur {
+    palette(theme).accent
+}
+
+/// Contraste minimal (WCAG 1.4.11) d'un remplissage d'accent sur les fonds.
+pub const CONTRASTE_REMPLISSAGE: f64 = 3.0;
+/// Contraste minimal (WCAG 1.4.3) d'un texte en couleur d'accent.
+pub const CONTRASTE_TEXTE: f64 = 4.5;
+
+/// Plus petit pas de mélange de `c` vers `extreme` (noir ou blanc) qui
+/// donne au moins `seuil` de contraste avec CHAQUE fond ; `c` inchangée si
+/// elle l'atteint déjà. Recherche par pas de 1/200 : le contraste avec un
+/// fond n'est pas monotone (il passe par 1 quand la couleur traverse le
+/// fond), une dichotomie pourrait s'arrêter du mauvais côté. `extreme`
+/// lui-même atteint le seuil avec les fonds des palettes (testé).
+fn ajuster_contraste(c: Couleur, extreme: Couleur, fonds: &[Couleur], seuil: f64) -> Couleur {
+    let suffit = |x: Couleur| fonds.iter().all(|f| contraste(x, *f) >= seuil);
+    (0..=200)
+        .map(|k| c.melange(extreme, k as f64 / 200.0))
+        .find(|x| suffit(*x))
+        .unwrap_or(extreme)
+}
+
+/// Noir ou blanc, celui qui contraste le plus avec `fond` (toujours au
+/// moins 4,58:1, racine de 21).
+pub fn noir_ou_blanc(fond: Couleur) -> Couleur {
+    if contraste(NOIR, fond) >= contraste(BLANC, fond) {
+        NOIR
+    } else {
+        BLANC
+    }
+}
+
+/// Palette de `theme` recolorée avec la couleur d'accentuation `accent`
+/// (`None` : palette d'origine, inchangée, couleur du thème). Fonction pure.
+///
+/// - `accent` (remplissages : interrupteurs, case, bouton Valider, curseurs,
+///   barrettes du menu et des listes, traits de focus des champs) : la
+///   couleur choisie, éclaircie (thème sombre) ou assombrie (thème clair)
+///   AU MINIMUM pour atteindre 3:1 sur tous les fonds ; inchangée sinon ;
+/// - `texte_sur_accent` et `pastille_on` : noir ou blanc, le plus contrasté
+///   (>= 4,5:1) ;
+/// - `accent_survol` / `accent_presse` : 12 % / 24 % vers le noir ou le blanc,
+///   du côté opposé au texte posé dessus (le contraste avec lui augmente ;
+///   accent déjà noir ou blanc pur : vers le texte, contraste toujours
+///   supérieur à 10:1) ;
+/// - `accent_texte` (entrée de menu choisie, liens) : la couleur choisie,
+///   éclaircie (sombre) ou assombrie (clair) au minimum pour 4,5:1 sur tous
+///   les fonds.
+pub fn palette_accentuee(theme: Theme, accent: Option<Couleur>) -> Palette {
+    let base = palette(theme);
+    let Some(c) = accent else { return base };
+    let fonds = [base.fond_barre, base.fond_contenu, base.fond_champ, base.fond_survol, base.fond_selection];
+    let extreme = match theme {
+        Theme::Sombre => BLANC,
+        Theme::Clair => NOIR,
+    };
+    let remplissage = ajuster_contraste(c, extreme, &fonds, CONTRASTE_REMPLISSAGE);
+    let sur_accent = noir_ou_blanc(remplissage);
+    let oppose = if sur_accent == NOIR { BLANC } else { NOIR };
+    // Accent déjà noir ou blanc pur : la variante part vers le texte (le
+    // contraste reste très supérieur à 4,5:1), sinon elle serait identique.
+    let variante = |t: f64| {
+        let v = remplissage.melange(oppose, t);
+        if v == remplissage {
+            remplissage.melange(sur_accent, t)
+        } else {
+            v
+        }
+    };
+    Palette {
+        accent: remplissage,
+        accent_survol: variante(0.12),
+        accent_presse: variante(0.24),
+        texte_sur_accent: sur_accent,
+        pastille_on: sur_accent,
+        accent_texte: ajuster_contraste(c, extreme, &fonds, CONTRASTE_TEXTE),
+        ..base
     }
 }
 
@@ -380,9 +478,93 @@ mod tests {
             }
             assert!(contraste(p.texte_sur_accent, p.accent) >= 4.5, "{theme:?} sur accent");
             assert!(contraste(p.texte_sur_accent, p.accent_survol) >= 4.5, "{theme:?} sur accent survolé");
+            assert!(contraste(p.texte_sur_accent, p.accent_presse) >= 4.5, "{theme:?} sur accent pressé");
             assert!(contraste(p.pastille_on, p.accent) >= 3.0, "{theme:?} pastille on");
             assert!(contraste(p.pastille_off, p.fond_champ) >= 3.0, "{theme:?} pastille off");
             assert!(contraste(p.bord_survol, p.fond_contenu) >= 1.5, "{theme:?} bord survol");
         }
+    }
+
+    /// Couleurs d'essai : défauts, primaires, gris, extrêmes, couleurs
+    /// proches des fonds, grille de teintes.
+    fn accents_d_essai() -> Vec<Couleur> {
+        let mut v: Vec<Couleur> = [
+            0x4CC2FF, 0x0078D4, 0x000000, 0xFFFFFF, 0x161616, 0x2A2A2A, 0xFBFBFB, 0xF0F0F0, 0x808080,
+            0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0x00FFFF, 0xFF00FF, 0xFFD700, 0x7F7F00, 0x123456,
+        ]
+        .iter()
+        .map(|h| Couleur::hex(*h))
+        .collect();
+        for r in (0..=255).step_by(51) {
+            for g in (0..=255).step_by(51) {
+                for b in (0..=255).step_by(51) {
+                    v.push(Couleur { r: r as u8, g: g as u8, b: b as u8 });
+                }
+            }
+        }
+        v
+    }
+
+    #[test]
+    fn sans_accent_palette_d_origine() {
+        for theme in [Theme::Sombre, Theme::Clair] {
+            assert_eq!(palette_accentuee(theme, None), palette(theme));
+        }
+        assert_eq!(accent_defaut(Theme::Sombre), Couleur::hex(0x4CC2FF));
+        assert_eq!(accent_defaut(Theme::Clair), Couleur::hex(0x0078D4));
+    }
+
+    #[test]
+    fn accent_personnalise_lisible() {
+        for theme in [Theme::Sombre, Theme::Clair] {
+            for c in accents_d_essai() {
+                let p = palette_accentuee(theme, Some(c));
+                let fonds = [p.fond_barre, p.fond_contenu, p.fond_champ, p.fond_survol, p.fond_selection];
+                for fond in fonds {
+                    assert!(contraste(p.accent, fond) >= 3.0, "{theme:?} {c:?} remplissage");
+                    assert!(contraste(p.accent_texte, fond) >= 4.5, "{theme:?} {c:?} texte");
+                }
+                assert!(p.texte_sur_accent == NOIR || p.texte_sur_accent == BLANC);
+                assert_eq!(p.pastille_on, p.texte_sur_accent);
+                assert!(contraste(p.texte_sur_accent, p.accent) >= 4.5, "{theme:?} {c:?} sur accent");
+                assert!(contraste(p.texte_sur_accent, p.accent_survol) >= 4.5, "{theme:?} {c:?} survol");
+                assert!(contraste(p.texte_sur_accent, p.accent_presse) >= 4.5, "{theme:?} {c:?} pressé");
+                assert_ne!(p.accent_survol, p.accent, "{theme:?} {c:?} survol distinct");
+                // Le reste de la palette est inchangé.
+                let base = palette(theme);
+                assert_eq!((p.texte, p.fond_contenu, p.focus, p.erreur), (base.texte, base.fond_contenu, base.focus, base.erreur));
+            }
+        }
+    }
+
+    #[test]
+    fn accent_deja_contraste_inchange() {
+        // Un accent suffisamment contrasté est gardé tel quel (pas de dérive).
+        let c = Couleur::hex(0xFF8C00);
+        let p = palette_accentuee(Theme::Sombre, Some(c));
+        assert_eq!(p.accent, c);
+        assert_eq!(p.accent_texte, c);
+        assert_eq!(p.texte_sur_accent, NOIR);
+        // En clair, un jaune vif est assombri pour le texte (lien lisible).
+        let jaune = Couleur::hex(0xFFD700);
+        let p = palette_accentuee(Theme::Clair, Some(jaune));
+        assert!(p.accent_texte.luminance() < jaune.luminance());
+        assert!(p.accent.luminance() < jaune.luminance());
+        // En sombre, un bleu nuit est éclairci.
+        let nuit = Couleur::hex(0x101040);
+        let p = palette_accentuee(Theme::Sombre, Some(nuit));
+        assert!(p.accent.luminance() > nuit.luminance());
+    }
+
+    #[test]
+    fn melange_et_noir_blanc() {
+        let c = Couleur::hex(0x204060);
+        assert_eq!(c.melange(BLANC, 0.0), c);
+        assert_eq!(c.melange(BLANC, 1.0), BLANC);
+        assert_eq!(c.melange(NOIR, 2.0), NOIR);
+        assert_eq!(Couleur::hex(0x000000).melange(BLANC, 0.5), Couleur::hex(0x808080));
+        assert_eq!(noir_ou_blanc(Couleur::hex(0xFFFF00)), NOIR);
+        assert_eq!(noir_ou_blanc(Couleur::hex(0x0000A0)), BLANC);
+        assert_eq!(Couleur::default(), NOIR);
     }
 }

@@ -11,8 +11,9 @@ use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
 
+use crate::accent::{self, Favoris, FavorisLus, ValeurAccent};
 use crate::animations::EffetAnimation;
-use crate::apparence::ModeCouleur;
+use crate::apparence::{Couleur, ModeCouleur};
 use crate::explorer;
 use crate::logging;
 use crate::themes_barre;
@@ -58,6 +59,17 @@ pub struct Config {
     /// Mode de couleur de la fenêtre de paramètres (v0.7.0) : `"sombre"`,
     /// `"clair"` ou `"systeme"` (défaut ; valeur inconnue -> `"systeme"`).
     pub mode_couleur: ModeCouleur,
+    /// Couleur d'accentuation de la fenêtre de paramètres (v0.8.3) :
+    /// `"#RRGGBB"` (ou `"#RGB"`), vide ou absente = couleur du thème. Lecture
+    /// TOLÉRANTE : une valeur invalide (même d'un autre type) ne rend pas le
+    /// fichier invalide, elle est remplacée par la couleur du thème
+    /// (avertissement dans le journal, `valider`).
+    #[serde(deserialize_with = "accent::lire_accent")]
+    pub couleur_accent: ValeurAccent,
+    /// Couleurs favorites du sélecteur (v0.8.3, 12 au plus) : tableau de
+    /// codes `"#RRGGBB"`. Lecture tolérante (entrées invalides ignorées).
+    #[serde(deserialize_with = "accent::lire_favoris")]
+    pub couleurs_favorites: FavorisLus,
     /// « Lancer au démarrage » (section Options, v0.7.1, module
     /// `installation`) : appliqué par « Valider » et, si vrai, vérifié à
     /// chaque lancement (v0.7.2) : RustPiz est inscrit au démarrage depuis
@@ -159,6 +171,8 @@ impl Default for Config {
             miniatures_actives: false,
             miniatures_taille: MINIATURES_TAILLE_DEFAUT,
             mode_couleur: ModeCouleur::Systeme,
+            couleur_accent: ValeurAccent::Defaut,
+            couleurs_favorites: FavorisLus::default(),
             lancer_au_demarrage: false,
             verifier_mises_a_jour: true,
             desactiver_transition_dwm: true,
@@ -219,11 +233,25 @@ impl Config {
             ));
             self.miniatures_taille = taille;
         }
+        if let ValeurAccent::Invalide(lu) = &self.couleur_accent {
+            logging::avertir(&format!(
+                "couleur_accent={lu} invalide (attendu \"#RRGGBB\", \"#RGB\" ou \"\"), couleur du thème utilisée."
+            ));
+            self.couleur_accent = ValeurAccent::Defaut;
+        }
+        if self.couleurs_favorites.ignorees > 0 {
+            logging::avertir(&format!(
+                "couleurs_favorites : {} entrée(s) ignorée(s) (code invalide, doublon ou plus de {} couleurs).",
+                self.couleurs_favorites.ignorees,
+                accent::MAX_FAVORIS
+            ));
+            self.couleurs_favorites.ignorees = 0;
+        }
     }
 }
 
 /// Contenu du `config.toml` écrit à la première exécution.
-const TOML_DEFAUT: &str = r#"# ==========================================================================
+const TOML_DEFAUT: &str = r##"# ==========================================================================
 # RustPiz — configuration
 # Emplacement : %APPDATA%\RustPiz\config.toml
 # Après modification, utilisez « Recharger la configuration » dans le menu
@@ -274,6 +302,14 @@ miniatures_taille = 150
 # Mode de couleur de la fenêtre de paramètres : "sombre", "clair" ou
 # "systeme" (suit le mode des applications de Windows).
 mode_couleur = "systeme"
+
+# Couleur d'accentuation de la fenêtre de paramètres (boutons, interrupteurs,
+# curseurs, liens...) : "#RRGGBB" ou "#RGB", ou "" pour la couleur du thème
+# (#4CC2FF en sombre, #0078D4 en clair). Réglable dans la section Options ;
+# une valeur invalide est ignorée (couleur du thème).
+couleur_accent = ""
+# Couleurs favorites du sélecteur (12 au plus), ex. ["#E81123", "#00B294"].
+couleurs_favorites = []
 
 # Lancer au démarrage de Windows depuis C:\scripts\RustPiz.exe : à régler
 # de préférence dans la fenêtre de paramètres (Options). Si true, RustPiz
@@ -356,7 +392,7 @@ diminuer = "Ctrl+Alt+Bas"
 # opacite = 85
 # effet_dwm = "aucun"
 # ==========================================================================
-"#;
+"##;
 
 /// Nom du dossier de configuration actuel.
 const DOSSIER: &str = "RustPiz";
@@ -767,6 +803,10 @@ pub struct Parametres {
     pub miniatures_taille: u32,
     /// Mode de couleur de la fenêtre de paramètres (v0.7.0).
     pub mode_couleur: ModeCouleur,
+    /// Couleur d'accentuation (v0.8.3) ; `None` : couleur du thème.
+    pub couleur_accent: Option<Couleur>,
+    /// Couleurs favorites du sélecteur (v0.8.3).
+    pub couleurs_favorites: Favoris,
     /// « Lancer au démarrage » (v0.7.1) : appliqué à Windows par
     /// « Valider » (voir `Config::lancer_au_demarrage`).
     pub lancer_au_demarrage: bool,
@@ -793,6 +833,8 @@ impl Parametres {
             .miniatures_taille
             .clamp(MINIATURES_TAILLE_MIN, MINIATURES_TAILLE_MAX);
         base.mode_couleur = self.mode_couleur;
+        base.couleur_accent = ValeurAccent::depuis(self.couleur_accent);
+        base.couleurs_favorites = FavorisLus { favoris: self.couleurs_favorites, ignorees: 0 };
         base.lancer_au_demarrage = self.lancer_au_demarrage;
         base.raccourcis = self.raccourcis.clone();
         base
@@ -823,6 +865,8 @@ fn maj_parametres(contenu: &str, p: &Parametres) -> String {
                 .to_string(),
         ),
         ("mode_couleur", chaine_toml(p.mode_couleur.nom_config())),
+        ("couleur_accent", ValeurAccent::depuis(p.couleur_accent).toml()),
+        ("couleurs_favorites", p.couleurs_favorites.toml()),
         ("lancer_au_demarrage", p.lancer_au_demarrage.to_string()),
     ];
     let contenu = maj_cles_racine(contenu, &racine);
@@ -1193,6 +1237,8 @@ mod tests {
             miniatures_actives: true,
             miniatures_taille: 225,
             mode_couleur: ModeCouleur::Sombre,
+            couleur_accent: Some(Couleur::hex(0xE81123)),
+            couleurs_favorites: Favoris::depuis_textes(["#00B294", "#FFB900"]).0,
             lancer_au_demarrage: true,
             raccourcis: Raccourcis {
                 bascule: "Ctrl+Shift+F9".to_string(),
@@ -1212,6 +1258,8 @@ mod tests {
         assert_eq!(c.barre_theme, "liquidglass-legacy-alternate");
         assert_eq!(c.miniatures_taille, 225);
         assert_eq!(c.mode_couleur, ModeCouleur::Sombre);
+        assert_eq!(c.couleur_accent, ValeurAccent::Couleur(Couleur::hex(0xE81123)));
+        assert_eq!(c.couleurs_favorites.favoris.couleurs(), &[Couleur::hex(0x00B294), Couleur::hex(0xFFB900)]);
         assert!(c.lancer_au_demarrage);
         assert_eq!(c.raccourcis.bascule, "Ctrl+Shift+F9");
         assert_eq!(c.raccourcis.augmenter, "Alt+PageHaut");
@@ -1548,5 +1596,88 @@ mod tests {
         let c = p.appliquer_a(base);
         assert_eq!(c.profils.len(), 1);
         verifier_exemple(&Config { mode_couleur: ModeCouleur::Sombre, ..c });
+    }
+
+    #[test]
+    fn accent_et_favoris_par_defaut() {
+        let d = Config::default();
+        assert_eq!(d.couleur_accent, ValeurAccent::Defaut);
+        assert!(d.couleurs_favorites.favoris.is_empty());
+        let c: Config = toml::from_str(TOML_DEFAUT).expect("TOML_DEFAUT doit se parser");
+        assert_eq!(c.couleur_accent, ValeurAccent::Defaut);
+        assert_eq!(c.couleurs_favorites, FavorisLus::default());
+        let table = TOML_DEFAUT.find("[raccourcis]").expect("table présente");
+        for cle in ["couleur_accent = \"\"", "couleurs_favorites = []"] {
+            let pos = TOML_DEFAUT.find(cle).expect("clé présente");
+            assert!(pos < table, "{cle} doit précéder [raccourcis]");
+            assert_eq!(TOML_DEFAUT.matches(cle).count(), 1);
+        }
+        // Ancienne config (v0.8.2) sans ces clés : défauts.
+        let c: Config = toml::from_str("opacite_defaut = 70\nmode_couleur = \"clair\"\n").expect("parse");
+        assert_eq!(c.couleur_accent, ValeurAccent::Defaut);
+        assert!(c.couleurs_favorites.favoris.is_empty());
+    }
+
+    #[test]
+    fn accent_invalide_ne_rend_pas_la_config_invalide() {
+        for src in [
+            "couleur_accent = \"violet\"\nopacite_defaut = 70\n",
+            "couleur_accent = 42\nopacite_defaut = 70\n",
+            "couleur_accent = [1, 2]\nopacite_defaut = 70\n",
+            "couleurs_favorites = \"#FFF\"\nopacite_defaut = 70\n",
+            "couleurs_favorites = [\"#FFF\", 3, \"nope\"]\nopacite_defaut = 70\n",
+        ] {
+            let mut c: Config = toml::from_str(src).unwrap_or_else(|e| panic!("{src} : {e}"));
+            assert_eq!(c.opacite_defaut, 70, "{src}");
+            c.valider();
+            assert_eq!(c.couleur_accent, ValeurAccent::Defaut, "{src}");
+            assert_eq!(c.couleurs_favorites.ignorees, 0, "{src}");
+        }
+        let mut c: Config = toml::from_str("couleurs_favorites = [\"#FFF\", 3, \"nope\"]\n").expect("parse");
+        c.valider();
+        assert_eq!(c.couleurs_favorites.favoris.couleurs(), &[Couleur::hex(0xFFFFFF)]);
+        let mut c: Config = toml::from_str("couleur_accent = \"#abc\"\n").expect("parse");
+        c.valider();
+        assert_eq!(c.couleur_accent.couleur(), Some(Couleur::hex(0xAABBCC)));
+    }
+
+    #[test]
+    fn ecriture_accent_et_favoris() {
+        let src = "opacite_defaut = 80\n\n[raccourcis]\nbascule = \"Ctrl+Alt+T\"\n";
+        let mut p = parametres_exemple();
+        for (accent, favoris) in [
+            (None, Favoris::default()),
+            (Some(Couleur::hex(0x0A0B0C)), Favoris::depuis_textes(["#123", "#456789"]).0),
+        ] {
+            p.couleur_accent = accent;
+            p.couleurs_favorites = favoris;
+            for base in [src, TOML_DEFAUT] {
+                let r = maj_parametres(base, &p);
+                let c: Config = toml::from_str(&r).expect("parse");
+                assert_eq!(c.couleur_accent.couleur(), accent);
+                assert_eq!(c.couleurs_favorites.favoris, favoris);
+                let table = r.find("[raccourcis]").expect("table");
+                assert!(r.find("couleur_accent = ").expect("clé") < table);
+                assert!(r.find("couleurs_favorites = ").expect("clé") < table);
+                assert_eq!(r.matches("couleur_accent = ").count(), 1);
+                assert_eq!(r.matches("couleurs_favorites = ").count(), 1);
+                assert_eq!(maj_parametres(&r, &p), r);
+            }
+        }
+        // Liste multiligne écrite à la main : remplacée en entier.
+        let main = "couleurs_favorites = [\n  \"#FFFFFF\",\n  \"#000000\",\n]\nopacite_defaut = 80\n";
+        p.couleurs_favorites = Favoris::depuis_textes(["#FF0000"]).0;
+        let r = maj_parametres(main, &p);
+        let c: Config = toml::from_str(&r).expect("parse");
+        assert_eq!(c.couleurs_favorites.favoris.couleurs(), &[Couleur::hex(0xFF0000)]);
+        assert!(!r.contains("#000000"));
+        // Valeur invalide existante : remplacée par l'écriture.
+        let r = maj_parametres("couleur_accent = 12\n", &p);
+        let c: Config = toml::from_str(&r).expect("parse");
+        assert_eq!(c.couleur_accent.couleur(), p.couleur_accent);
+        // Test temporaire.
+        let c = p.appliquer_a(Config::default());
+        assert_eq!(c.couleur_accent.couleur(), p.couleur_accent);
+        assert_eq!(c.couleurs_favorites.favoris, p.couleurs_favorites);
     }
 }

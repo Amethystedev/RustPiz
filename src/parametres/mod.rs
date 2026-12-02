@@ -25,7 +25,10 @@
 //!   `tray::appliquer_configuration` ;
 //! - « Options » (v0.7.0) : mode de couleur de CETTE fenêtre (sombre, clair,
 //!   système : `AppsUseLightTheme`, suivi à chaud par `WM_SETTINGCHANGE`
-//!   « ImmersiveColorSet ») et « Lancer au démarrage » (v0.7.1 : appliqué
+//!   « ImmersiveColorSet »), couleur d'accentuation (v0.8.3 : sélecteur
+//!   inline, roue + luminosité + code hexadécimal + favoris, module
+//!   `selecteur`, appliquée par Tester / Valider comme le mode) et « Lancer
+//!   au démarrage » (v0.7.1 : appliqué
 //!   à Windows par « Valider », et non « Tester », module `installation`,
 //!   puis vérifié à chaque lancement depuis la v0.7.2 ; la case affiche
 //!   l'état réel du registre) ;
@@ -34,10 +37,12 @@
 //!   liens GitHub et licence GPL-3 (URL constantes, navigateur par défaut).
 //!
 //! Modules : purs (testés hors Windows) `ids`, `sections`, `disposition`,
-//! `mise_en_page`, `vectoriel` (rastériseur antialiasé maison), `icones` ;
+//! `mise_en_page`, `vectoriel` (rastériseur antialiasé maison), `icones`,
+//! `roue` (sélecteur de couleur, v0.8.3) ;
 //! Win32 `dessin` (polices, ressources du thème, double tampon, owner-draw),
-//! `habillage` (thème clair/sombre), `controles` (sous-classes : survol,
-//! curseurs, listes), `menu_lateral`, `a_propos`, `pages` (création des
+//! `habillage` (thème clair/sombre, accent), `controles` (sous-classes :
+//! survol, curseurs, listes), `menu_lateral`, `a_propos`, `selecteur`
+//! (couleur d'accentuation), `pages` (création des
 //! contrôles), `capture` (raccourcis), `saisie` (Valider / Tester /
 //! annulation).
 //!
@@ -116,8 +121,10 @@ mod ids;
 mod menu_lateral;
 mod mise_en_page;
 mod pages;
+mod roue;
 mod saisie;
 mod sections;
+mod selecteur;
 mod vectoriel;
 mod vue_page;
 
@@ -151,6 +158,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SM_CYSCREEN, SW_HIDE, SW_SHOW, WA_INACTIVE, WINDOW_EX_STYLE, WM_ACTIVATE, WM_CLOSE,
     WM_COMMAND, WM_CREATE, WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX,
     WM_CTLCOLORSTATIC, WM_DESTROY, WM_DRAWITEM, WM_ERASEBKGND, WM_HSCROLL, WM_MEASUREITEM,
+    EN_CHANGE, EN_KILLFOCUS,
     WM_KEYDOWN, WM_MOUSEWHEEL, WM_NCDESTROY, WM_NOTIFY, WM_PAINT, WM_SETFOCUS, WM_SETREDRAW,
     WM_SETTINGCHANGE, WM_SYSKEYDOWN, WM_VSCROLL, WNDCLASSW, WS_CAPTION, WS_CLIPCHILDREN,
     WS_OVERLAPPED, WS_SYSMENU,
@@ -187,9 +195,9 @@ thread_local! {
     static SECTION: Cell<usize> = const { Cell::new(0) };
     /// Disposition de la fenêtre ouverte.
     static DISPOSITION: Cell<Option<Disposition>> = const { Cell::new(None) };
-    /// Cadres des champs de raccourci (coordonnées clientes), peints par la
-    /// fenêtre.
-    static CADRES: Cell<[Rect; 3]> = const { Cell::new([Rect::new(0, 0, 0, 0); 3]) };
+    /// Cadres des champs de `ids::CADRES_PEINTS` (raccourcis, code
+    /// hexadécimal ; coordonnées clientes), peints par la fenêtre.
+    static CADRES: Cell<[Rect; 4]> = const { Cell::new([Rect::new(0, 0, 0, 0); 4]) };
     /// Éléments des pages, calculés avant `CreateWindowExW` et consommés par
     /// `WM_CREATE`.
     static PLAN: RefCell<Vec<Element>> = const { RefCell::new(Vec::new()) };
@@ -337,7 +345,9 @@ unsafe fn creer_fenetre() -> windows::core::Result<HWND> {
     let dpi = if dpi == 0 { 96 } else { dpi };
     DPI.with(|d| d.set(dpi));
     dessin::initialiser_polices();
-    habillage::MODE.with(|m| m.set(config::charger().mode_couleur));
+    let cfg = config::charger();
+    habillage::MODE.with(|m| m.set(cfg.mode_couleur));
+    habillage::ACCENT.with(|a| a.set(cfg.couleur_accent.couleur()));
     let _ = habillage::preparer_theme();
 
     let classe = WNDCLASSW {
@@ -355,6 +365,7 @@ unsafe fn creer_fenetre() -> windows::core::Result<HWND> {
     let _ = RegisterClassW(&classe);
     menu_lateral::enregistrer(instance);
     a_propos::enregistrer(instance);
+    selecteur::enregistrer(instance);
 
     // Zone de travail de l'écran qui contient la souris (barre des tâches
     // exclue ; coordonnées au DPI système, comme la fenêtre).
@@ -444,10 +455,11 @@ unsafe fn liberer_etat() {
             p.clear();
         }
     });
-    CADRES.with(|c| c.set([Rect::default(); 3]));
+    CADRES.with(|c| c.set([Rect::default(); 4]));
     ZONE_TRAVAIL.with(|z| z.set(Rect::default()));
     menu_lateral::reinitialiser();
     vue_page::reinitialiser();
+    selecteur::reinitialiser();
 }
 
 /// Change de section (clic ou flèches dans le menu).
@@ -510,14 +522,17 @@ unsafe fn afficher_section(hwnd: HWND, section: Section) {
             None,
             RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW,
         );
+        habillage::redessiner_curseurs(hwnd);
     } else {
         let _ = InvalidateRect(Some(hwnd), None, false);
     }
 }
 
-/// Invalide le cadre d'un champ de raccourci (changement de focus).
+/// Invalide le cadre d'un champ de raccourci ou du code hexadécimal
+/// (changement de focus).
 pub(super) unsafe fn invalider_cadre(champ: HWND) {
-    let Some(i) = index_champ(GetDlgCtrlID(champ)) else { return };
+    let id = GetDlgCtrlID(champ);
+    let Some(i) = CADRES_PEINTS.iter().position(|c| *c == id) else { return };
     let Ok(parent) = GetParent(champ) else { return };
     let cadre = CADRES.with(|c| c.get())[i].gonfle(px(1), px(1));
     let _ = InvalidateRect(Some(parent), Some(&dessin::rect_win(cadre)), false);
@@ -550,7 +565,7 @@ unsafe fn peindre_fenetre(hwnd: HWND, hdc: HDC, zone: RECT) {
         if let Some(v) = vue {
             let _ = IntersectClipRect(tampon.hdc, v.gauche, v.haut, v.droite, v.bas);
         }
-        for (i, id) in CHAMPS.iter().enumerate() {
+        for (i, id) in CADRES_PEINTS.iter().enumerate() {
             let Ok(champ) = GetDlgItem(Some(hwnd), *id) else { continue };
             if IsWindowVisible(champ).as_bool() {
                 controles::peindre_cadre_champ(tampon.hdc, cadres[i], focus == champ);
@@ -724,6 +739,10 @@ unsafe extern "system" fn procedure_parametres(
                 ID_FERMER if clic => {
                     let _ = DestroyWindow(hwnd);
                 }
+                // Sélecteur de couleur (v0.8.3).
+                _ if BOUTONS_ACCENT.contains(&id) && clic => selecteur::commande(hwnd, id),
+                ID_ED_HEX if code == EN_CHANGE => selecteur::hex_modifie(hwnd),
+                ID_ED_HEX if code == EN_KILLFOCUS => selecteur::hex_quitte(hwnd),
                 _ if LISTES.contains(&id)
                     && matches!(code, CBN_SELCHANGE | CBN_DROPDOWN | CBN_CLOSEUP) =>
                 {
@@ -791,7 +810,7 @@ unsafe extern "system" fn procedure_parametres(
                 ID_MESSAGE => p.erreur,
                 ID_ETAT_JELLY | ID_ETAT_EFFETS => p.etat,
                 ID_AIDE_DWM | ID_AIDE_RACCOURCIS | ID_NOTE_BARRE | ID_NOTE_MINIATURES
-                | ID_NOTE_MODE | ID_NOTE_LANCER => p.texte_secondaire,
+                | ID_NOTE_MODE | ID_NOTE_LANCER | ID_LBL_FAVORIS => p.texte_secondaire,
                 _ => p.texte,
             };
             let (fond, pinceau_fond) = if champ {
@@ -827,6 +846,9 @@ unsafe extern "system" fn procedure_parametres(
                 ID_FERMER
             } else if !tester.0.is_null() && focus == tester {
                 ID_TESTER
+            } else if BOUTONS_ACCENT.contains(&id_focus) {
+                // Boutons du sélecteur de couleur : Entrée les déclenche.
+                id_focus
             } else {
                 ID_VALIDER
             };

@@ -231,10 +231,12 @@ pub(super) unsafe fn liberer_polices() {
 // Ressources du thème
 // ---------------------------------------------------------------------------
 
-/// Palette et pinceaux d'un thème.
+/// Palette et pinceaux d'un thème (et de la couleur d'accentuation, v0.8.3).
 #[derive(Clone, Copy)]
 pub(super) struct Ressources {
     pub(super) theme: Theme,
+    /// Couleur d'accentuation choisie (`None` : celle du thème).
+    pub(super) accent: Option<Couleur>,
     pub(super) palette: Palette,
     contenu: HBRUSH,
     champ: HBRUSH,
@@ -247,10 +249,11 @@ pub(super) enum Fond {
     Champ,
 }
 
-/// Crée la palette et les pinceaux de `theme` (`None` si un pinceau n'a pas
-/// pu être créé : rien n'est laissé alloué).
-pub(super) unsafe fn creer_ressources(theme: Theme) -> Option<Ressources> {
-    let palette = apparence::palette(theme);
+/// Crée la palette et les pinceaux de `theme` recolorée avec `accent`
+/// (`None` si un pinceau n'a pas pu être créé : rien n'est laissé alloué).
+/// Les pinceaux ne dépendent que des fonds (l'accent n'en crée aucun).
+pub(super) unsafe fn creer_ressources(theme: Theme, accent: Option<Couleur>) -> Option<Ressources> {
+    let palette = apparence::palette_accentuee(theme, accent);
     let pinceaux = [
         CreateSolidBrush(cref(palette.fond_contenu)),
         CreateSolidBrush(cref(palette.fond_champ)),
@@ -261,7 +264,7 @@ pub(super) unsafe fn creer_ressources(theme: Theme) -> Option<Ressources> {
         }
         return None;
     }
-    Some(Ressources { theme, palette, contenu: pinceaux[0], champ: pinceaux[1] })
+    Some(Ressources { theme, accent, palette, contenu: pinceaux[0], champ: pinceaux[1] })
 }
 
 unsafe fn detruire_ressources(r: Ressources) {
@@ -287,6 +290,11 @@ pub(super) unsafe fn liberer_ressources() {
 /// Thème installé (None si aucun).
 pub(super) fn theme_courant() -> Option<Theme> {
     RESSOURCES.with(|c| c.get()).map(|r| r.theme)
+}
+
+/// Thème et couleur d'accentuation installés (None si aucun).
+pub(super) fn apparence_courante() -> Option<(Theme, Option<Couleur>)> {
+    RESSOURCES.with(|c| c.get()).map(|r| (r.theme, r.accent))
 }
 
 /// Palette courante (claire si aucune ressource n'a pu être créée).
@@ -698,7 +706,8 @@ pub(super) unsafe fn dessiner_bascule(d: &DRAWITEMSTRUCT) {
     tampon.copier(d.hDC, d.rcItem.left, d.rcItem.top);
 }
 
-/// Dessine un bouton (Tester / Valider / Fermer) ; `primaire` : Valider
+/// Dessine un bouton (Tester / Valider / Fermer, boutons du sélecteur de
+/// couleur) ; `primaire` : Valider
 /// (bouton par défaut), sur fond d'accent.
 pub(super) unsafe fn dessiner_bouton(d: &DRAWITEMSTRUCT, primaire: bool) {
     let zone = rect_de(d.rcItem);
@@ -711,7 +720,13 @@ pub(super) unsafe fn dessiner_bouton(d: &DRAWITEMSTRUCT, primaire: bool) {
     let rayon = px(4);
     let corps = Rect::new(0, 0, l, h);
     let (fond, texte_c, bord) = if primaire {
-        let fond = if presse || survol { p.accent_survol } else { p.accent };
+        let fond = if presse {
+            p.accent_presse
+        } else if survol {
+            p.accent_survol
+        } else {
+            p.accent
+        };
         (fond, p.texte_sur_accent, None)
     } else {
         let fond = if presse {

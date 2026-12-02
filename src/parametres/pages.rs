@@ -22,12 +22,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, GetDlgItem, GetWindowLongPtrW, GetWindowRect, SendMessageW,
     SetWindowLongPtrW, SetWindowPos, BS_OWNERDRAW, CBS_DROPDOWNLIST, CBS_HASSTRINGS,
     CBS_OWNERDRAWFIXED, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CB_SETITEMHEIGHT,
-    ES_AUTOHSCROLL, ES_CENTER, ES_READONLY, GWLP_USERDATA, HMENU, SBS_VERT, SWP_NOACTIVATE,
+    ES_AUTOHSCROLL, ES_CENTER, ES_READONLY, ES_UPPERCASE, GWLP_USERDATA, HMENU, SBS_VERT, SWP_NOACTIVATE,
     SWP_NOSIZE, SWP_NOZORDER, WINDOW_EX_STYLE, WINDOW_STYLE, WM_SETFONT, WM_SETTEXT, WS_CHILD,
     WS_GROUP, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 
 use super::a_propos::{CLASSE_ENTETE, CLASSE_LIEN};
+use super::selecteur;
 use super::capture::procedure_champ;
 use super::controles::{
     hauteur_element_liste, sous_classer_bouton, sous_classer_curseur, sous_classer_liste,
@@ -208,6 +209,29 @@ unsafe fn liste(parent: HWND, elements: &[String], index: usize, r: Rect, id: i3
     sous_classer_liste(h);
 }
 
+/// Mémorise le cadre (peint par la fenêtre) d'un champ de `CADRES_PEINTS`.
+fn memoriser_cadre(id: i32, cadre: Rect) {
+    if let Some(i) = CADRES_PEINTS.iter().position(|c| *c == id) {
+        CADRES.with(|c| {
+            let mut cadres = c.get();
+            cadres[i] = cadre;
+            c.set(cadres);
+        });
+    }
+}
+
+/// Champ du code hexadécimal de la couleur d'accentuation (v0.8.3) : EDIT
+/// modifiable SANS bord (cadre peint par la fenêtre), majuscules, longueur
+/// bornée, sous-classé (Entrée confirme le code).
+unsafe fn champ_hex(parent: HWND, cadre: Rect, id: i32) {
+    let dpi = super::dessin::DPI.with(|d| d.get());
+    let zone = zone_saisie(cadre, polices().ligne, dpi);
+    let style = (ES_AUTOHSCROLL | ES_UPPERCASE) as u32 | FOCUSABLE;
+    let h = creer(parent, w!("EDIT"), &selecteur::texte_hex_initial(), style, 0, zone, id);
+    memoriser_cadre(id, cadre);
+    selecteur::preparer_champ_hex(h);
+}
+
 /// Champ de raccourci : EDIT en lecture seule SANS bord (le cadre `cadre`
 /// est peint par la fenêtre), sous-classé pour la capture.
 unsafe fn champ_raccourci(parent: HWND, texte: &str, cadre: Rect, id: i32) {
@@ -215,13 +239,7 @@ unsafe fn champ_raccourci(parent: HWND, texte: &str, cadre: Rect, id: i32) {
     let zone = zone_saisie(cadre, polices().ligne, dpi);
     let style = (ES_READONLY | ES_CENTER | ES_AUTOHSCROLL) as u32 | FOCUSABLE;
     let h = creer(parent, w!("EDIT"), texte, style, 0, zone, id);
-    if let Some(i) = CHAMPS.iter().position(|c| *c == id) {
-        CADRES.with(|c| {
-            let mut cadres = c.get();
-            cadres[i] = cadre;
-            c.set(cadres);
-        });
-    }
+    memoriser_cadre(id, cadre);
     if h.0.is_null() {
         return;
     }
@@ -425,6 +443,19 @@ unsafe fn creer_element(hwnd: HWND, e: &Element, cfg: &Config, raccourcis: &[Str
         Genre::Lien => {
             creer(hwnd, CLASSE_LIEN, &e.texte, FOCUSABLE, 0, e.rect, e.id);
         }
+        // Sélecteur de couleur (v0.8.3) : contrôles maison (l'aperçu n'est
+        // pas focusable), champ hexadécimal, boutons secondaires.
+        Genre::Roue | Genre::BarreValeur | Genre::Favoris => {
+            creer(hwnd, selecteur::CLASSE, "", FOCUSABLE, 0, e.rect, e.id);
+        }
+        Genre::Apercu => {
+            creer(hwnd, selecteur::CLASSE, "", 0, 0, e.rect, e.id);
+        }
+        Genre::ChampHex => champ_hex(hwnd, e.rect, e.id),
+        Genre::Bouton => {
+            let h = creer(hwnd, w!("BUTTON"), &e.texte, BS_OWNERDRAW as u32 | FOCUSABLE, 0, e.rect, e.id);
+            sous_classer_bouton(h);
+        }
     }
 }
 
@@ -437,6 +468,9 @@ pub(super) unsafe fn construire(hwnd: HWND, d: &Disposition, plan: &[Element]) {
     // la valeur du fichier si le registre est illisible.
     cfg.lancer_au_demarrage = lancer_initial(&cfg);
     PRECEDENT.with(|p| p.set(None));
+    // Sélecteur de couleur : couleur et favoris du fichier (avant la
+    // création du champ hexadécimal, qui affiche le code).
+    selecteur::initialiser(cfg.couleur_accent.couleur(), cfg.couleurs_favorites.favoris);
 
     // Menu latéral (premier de l'ordre de tabulation).
     creer(hwnd, super::menu_lateral::CLASSE, "", FOCUSABLE, 0, d.menu, ID_MENU);

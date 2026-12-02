@@ -44,7 +44,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use super::defilement::{self, Bloc, Commande};
 use super::dessin::{px, rect_win};
 use super::disposition::{Disposition, Rect};
-use super::ids::{focusable, CHAMPS, ID_DEFILEMENT, LISTES, PAGES};
+use super::ids::{focusable, CADRES_PEINTS, ID_DEFILEMENT, LISTES, PAGES};
 use super::mise_en_page::Element;
 use super::sections::Section;
 use super::{disposition_courante, section_courante, CADRES};
@@ -161,10 +161,10 @@ unsafe fn decouper(hwnd: HWND, section: Section, vue: Rect) {
     }
 }
 
-/// Cadres des champs de raccourci au décalage courant.
+/// Cadres des champs (raccourcis, code hexadécimal) au décalage courant.
 fn maj_cadres(section: Section, decalage: i32) {
     let mut cadres = CADRES.with(|c| c.get());
-    for (i, id) in CHAMPS.iter().enumerate() {
+    for (i, id) in CADRES_PEINTS.iter().enumerate() {
         if let Some(r) = rect_initial(*id) {
             let dans_section = PAGES[section.index()].contains(id);
             cadres[i] = if dans_section { r.decale(0, -decalage) } else { r };

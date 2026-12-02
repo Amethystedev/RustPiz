@@ -20,6 +20,7 @@ use super::pages::{
     bascule_bits, interrupteur_actif, interrupteur_touche, message, position_curseur,
     selection_liste, CHOIX_DWM,
 };
+use super::selecteur;
 use super::{EFFET_CHOISI, RACCOURCIS};
 use crate::animations::{self, EffetAnimation};
 use crate::apparence::ModeCouleur;
@@ -115,6 +116,12 @@ pub(super) unsafe fn lire_saisie(hwnd: HWND) -> Option<Saisie> {
     let mode_couleur = selection_liste(hwnd, ID_CB_MODE)
         .and_then(ModeCouleur::depuis_index)
         .unwrap_or_else(|| config::charger().mode_couleur);
+    // Couleur d'accentuation et favoris (v0.8.3) : sans sélecteur, ceux du
+    // fichier.
+    let (couleur_accent, couleurs_favorites) = selecteur::saisie().unwrap_or_else(|| {
+        let c = config::charger();
+        (c.couleur_accent.couleur(), c.couleurs_favorites.favoris)
+    });
     // « Lancer au démarrage » : appliqué à Windows par « Valider » seulement.
     // Sans la case (création échouée) : état réel du registre (sinon valeur
     // du fichier), et aucune installation.
@@ -145,6 +152,8 @@ pub(super) unsafe fn lire_saisie(hwnd: HWND) -> Option<Saisie> {
                 config::MINIATURES_TAILLE_MAX as i32,
             ) as u32,
         mode_couleur,
+        couleur_accent,
+        couleurs_favorites,
         lancer_au_demarrage,
         raccourcis: Raccourcis {
             bascule,
@@ -343,9 +352,10 @@ pub(super) unsafe fn tester(hwnd: HWND) {
     logging::info("Paramètres : test temporaire appliqué (config.toml inchangé).");
     // « Lancer au démarrage » : aucune installation ni écriture en test.
     appliquer_saisie(&saisie, Some(temporaire), Suite::Normale);
-    // Mode de couleur testé : appliqué à cette fenêtre seulement (à la
-    // réouverture, celui de config.toml).
+    // Mode et couleur d'accentuation testés : appliqués à cette fenêtre
+    // seulement (à la réouverture, ceux de config.toml).
     habillage::MODE.with(|m| m.set(saisie.parametres.mode_couleur));
+    habillage::ACCENT.with(|a| a.set(saisie.parametres.couleur_accent));
     habillage::appliquer_theme(hwnd);
     message(hwnd, "");
 }

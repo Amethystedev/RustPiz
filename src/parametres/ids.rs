@@ -57,6 +57,23 @@ pub(super) const ID_CB_MODE: i32 = 3602;
 pub(super) const ID_CASE_LANCER: i32 = 3603;
 pub(super) const ID_NOTE_MODE: i32 = 3604;
 pub(super) const ID_NOTE_LANCER: i32 = 3605;
+// Couleur d'accentuation (v0.8.3, section Options).
+pub(super) const ID_LBL_ACCENT: i32 = 3606;
+/// Roue teinte / saturation (contrôle maison focusable).
+pub(super) const ID_ROUE_ACCENT: i32 = 3607;
+/// Barre de luminosité (valeur) (contrôle maison focusable).
+pub(super) const ID_VALEUR_ACCENT: i32 = 3608;
+/// Champ du code hexadécimal (EDIT modifiable, cadre peint par la fenêtre).
+pub(super) const ID_ED_HEX: i32 = 3609;
+/// Aperçu de la couleur choisie + « couleur du thème / personnalisée »
+/// (contrôle maison non focusable).
+pub(super) const ID_APERCU_ACCENT: i32 = 3610;
+pub(super) const ID_LBL_FAVORIS: i32 = 3611;
+/// Grille des favoris (contrôle maison focusable).
+pub(super) const ID_FAVORIS: i32 = 3612;
+pub(super) const ID_BT_FAVORI_AJOUTER: i32 = 3613;
+pub(super) const ID_BT_FAVORI_RETIRER: i32 = 3614;
+pub(super) const ID_BT_ACCENT_DEFAUT: i32 = 3615;
 // Page 7 : à propos (v0.7.0).
 pub(super) const ID_APROPOS: i32 = 3701;
 pub(super) const ID_LIEN_GITHUB: i32 = 3702;
@@ -98,7 +115,23 @@ pub(super) const PAGES: [&[i32]; 7] = [
         ID_VAL_MINIATURES,
         ID_NOTE_MINIATURES,
     ],
-    &[ID_LBL_MODE, ID_CB_MODE, ID_NOTE_MODE, ID_CASE_LANCER, ID_NOTE_LANCER],
+    &[
+        ID_LBL_MODE,
+        ID_CB_MODE,
+        ID_NOTE_MODE,
+        ID_LBL_ACCENT,
+        ID_ROUE_ACCENT,
+        ID_VALEUR_ACCENT,
+        ID_ED_HEX,
+        ID_APERCU_ACCENT,
+        ID_LBL_FAVORIS,
+        ID_FAVORIS,
+        ID_BT_FAVORI_AJOUTER,
+        ID_BT_FAVORI_RETIRER,
+        ID_BT_ACCENT_DEFAUT,
+        ID_CASE_LANCER,
+        ID_NOTE_LANCER,
+    ],
     &[
         ID_APROPOS,
         ID_LBL_CHEMIN,
@@ -143,14 +176,30 @@ pub(super) const LIENS_URL: [i32; 2] = [ID_LIEN_GITHUB, ID_LIEN_LICENCE];
 /// opacité +.
 pub(super) const CHAMPS: [i32; 3] = [ID_ED_BASCULE, ID_ED_DIMINUER, ID_ED_AUGMENTER];
 
+/// Champs dont le cadre est peint par la fenêtre (`CADRES`, même ordre) :
+/// les trois champs de raccourci, puis le code hexadécimal (v0.8.3).
+pub(super) const CADRES_PEINTS: [i32; 4] = [ID_ED_BASCULE, ID_ED_DIMINUER, ID_ED_AUGMENTER, ID_ED_HEX];
+
+/// Contrôles maison du sélecteur de couleur (classe `RustPizCouleur`) :
+/// roue, barre de luminosité, aperçu (non focusable), favoris.
+pub(super) const COULEURS: [i32; 4] = [ID_ROUE_ACCENT, ID_VALEUR_ACCENT, ID_APERCU_ACCENT, ID_FAVORIS];
+
+/// Boutons du sélecteur de couleur (owner-draw, style secondaire) : Entrée
+/// sur l'un d'eux le déclenche (`DM_GETDEFID`), jamais « Valider ».
+pub(super) const BOUTONS_ACCENT: [i32; 3] = [ID_BT_FAVORI_AJOUTER, ID_BT_FAVORI_RETIRER, ID_BT_ACCENT_DEFAUT];
+
 /// Vrai si Entrée sur ce contrôle (ou sur un enfant de ce contrôle) ne doit
 /// déclencher AUCUN bouton par défaut (`DM_GETDEFID`) : bascules, curseurs,
-/// listes déroulantes, menu latéral et liens (un lien s'ouvre avec Entrée).
+/// listes déroulantes, menu latéral, liens (un lien s'ouvre avec Entrée),
+/// contrôles du sélecteur de couleur et champ hexadécimal (Entrée y confirme
+/// le code, v0.8.3).
 pub(super) fn sans_defaut(id: i32) -> bool {
     BASCULES.contains(&id)
         || CURSEURS.contains(&id)
         || LISTES.contains(&id)
         || LIENS.contains(&id)
+        || (COULEURS.contains(&id) && id != ID_APERCU_ACCENT)
+        || id == ID_ED_HEX
         || id == ID_MENU
 }
 
@@ -165,6 +214,9 @@ pub(super) fn focusable(id: i32) -> bool {
         || CHAMPS.contains(&id)
         || LIENS.contains(&id)
         || BOUTONS.contains(&id)
+        || BOUTONS_ACCENT.contains(&id)
+        || (COULEURS.contains(&id) && id != ID_APERCU_ACCENT)
+        || id == ID_ED_HEX
         || id == ID_MENU
 }
 
@@ -231,9 +283,26 @@ mod tests {
             .chain(CURSEURS.iter())
             .chain(LISTES.iter())
             .chain(LIENS.iter())
+            .chain(COULEURS.iter())
+            .chain(BOUTONS_ACCENT.iter())
+            .chain(CADRES_PEINTS.iter())
         {
             assert_eq!(PAGES.iter().filter(|p| p.contains(id)).count(), 1, "{id}");
         }
+        // Sélecteur de couleur : dans Options, entre le mode et la case.
+        let options = PAGES[5];
+        let pos = |id| options.iter().position(|x| *x == id).expect("dans Options");
+        assert!(pos(ID_NOTE_MODE) < pos(ID_LBL_ACCENT) && pos(ID_BT_ACCENT_DEFAUT) < pos(ID_CASE_LANCER));
+        assert!(pos(ID_ROUE_ACCENT) < pos(ID_VALEUR_ACCENT) && pos(ID_VALEUR_ACCENT) < pos(ID_ED_HEX));
+        assert!(pos(ID_ED_HEX) < pos(ID_FAVORIS) && pos(ID_FAVORIS) < pos(ID_BT_FAVORI_AJOUTER));
+        assert!(!focusable(ID_APERCU_ACCENT) && !focusable(ID_LBL_ACCENT) && !focusable(ID_LBL_FAVORIS));
+        for id in [ID_ROUE_ACCENT, ID_VALEUR_ACCENT, ID_FAVORIS, ID_ED_HEX] {
+            assert!(focusable(id) && sans_defaut(id), "{id}");
+        }
+        for id in BOUTONS_ACCENT {
+            assert!(focusable(id) && !sans_defaut(id), "{id}");
+        }
+        assert_eq!(&CADRES_PEINTS[..3], &CHAMPS);
         // Options et À propos : nouvelles pages.
         assert!(PAGES[5].contains(&ID_CB_MODE) && PAGES[5].contains(&ID_CASE_LANCER));
         assert_eq!(
@@ -309,7 +378,14 @@ mod tests {
         assert!(groupes.iter().any(|g| g.first() == Some(&ID_MESSAGE)));
         assert!(groupes.iter().any(|g| g.as_slice() == BOUTONS.as_slice() || g.starts_with(&BOUTONS)));
         // Chaque focusable de page est seul dans son groupe (hors liens URL).
-        for id in BASCULES.iter().chain(&CURSEURS).chain(&LISTES).chain(&CHAMPS).chain(&[ID_LIEN_COPIER]) {
+        for id in BASCULES
+            .iter()
+            .chain(&CURSEURS)
+            .chain(&LISTES)
+            .chain(&CHAMPS)
+            .chain(&[ID_LIEN_COPIER, ID_ROUE_ACCENT, ID_VALEUR_ACCENT, ID_ED_HEX, ID_FAVORIS])
+            .chain(&BOUTONS_ACCENT)
+        {
             let g = groupes.iter().find(|g| g.contains(id)).expect("groupe");
             assert_eq!(g.iter().filter(|i| focusable(**i)).count(), 1, "{id}");
         }
@@ -322,7 +398,18 @@ mod tests {
     #[test]
     fn entree_et_valider() {
         // Entrée sur une bascule, un curseur, une liste, le menu, un lien.
-        for id in [ID_SW_ACTIF, ID_TB_JELLY, ID_CB_MODE, ID_MENU, ID_LIEN_GITHUB, ID_LIEN_COPIER, ID_CASE_LANCER] {
+        for id in [
+            ID_SW_ACTIF,
+            ID_TB_JELLY,
+            ID_CB_MODE,
+            ID_MENU,
+            ID_LIEN_GITHUB,
+            ID_LIEN_COPIER,
+            ID_CASE_LANCER,
+            ID_ROUE_ACCENT,
+            ID_FAVORIS,
+            ID_ED_HEX,
+        ] {
             assert!(ignorer_valider(id, 0, true), "{id}");
             // Clic souris (Entrée non enfoncée) : jamais bloqué.
             assert!(!ignorer_valider(id, 0, false), "{id}");

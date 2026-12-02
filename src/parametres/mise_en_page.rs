@@ -11,6 +11,7 @@
 
 use super::disposition::{echelle, Densite, Disposition, Mesures, Rect};
 use super::ids::*;
+use super::roue::{taille_grille, DIAMETRE_ROUE, LARGEUR_BARRE_VALEUR, MARGE_FOCUS};
 use super::sections::{Lien, Section};
 
 /// Mesure du texte dans la police des contrôles (pixels physiques).
@@ -51,6 +52,18 @@ pub enum Genre {
     APropos,
     /// Lien cliquable.
     Lien,
+    /// Roue teinte / saturation (contrôle maison, v0.8.3).
+    Roue,
+    /// Barre de luminosité (contrôle maison, v0.8.3).
+    BarreValeur,
+    /// Cadre du champ du code hexadécimal (le champ est dans [`zone_saisie`]).
+    ChampHex,
+    /// Aperçu de la couleur choisie (contrôle maison non focusable).
+    Apercu,
+    /// Grille des couleurs favorites (contrôle maison).
+    Favoris,
+    /// Bouton secondaire (owner-draw) de la page.
+    Bouton,
 }
 
 /// Contrôle d'une page.
@@ -79,8 +92,14 @@ pub const TEXTE_NOTE_BARRE: &str =
 pub const TEXTE_NOTE_MINIATURES: &str =
     "Appliqué à la validation. Les miniatures demandent Windows 11 24H2 (build 26100) ou plus \
      récent.";
-/// Note du mode de couleur.
-pub const TEXTE_NOTE_MODE: &str = "Appliqué avec Tester ou Valider.";
+/// Note du mode de couleur (et de la couleur d'accentuation, v0.8.3).
+pub const TEXTE_NOTE_MODE: &str = "Mode et couleur appliqués avec Tester ou Valider.";
+/// Libellé du sélecteur de couleur d'accentuation (v0.8.3).
+pub const TEXTE_LBL_ACCENT: &str = "Couleur d'accentuation";
+/// Libellé de la grille des favoris.
+pub const TEXTE_LBL_FAVORIS: &str = "Favoris";
+/// Boutons du sélecteur, dans l'ordre de `ids::BOUTONS_ACCENT`.
+pub const TEXTES_BOUTONS_ACCENT: [&str; 3] = ["Ajouter aux favoris", "Retirer des favoris", "Réinitialiser"];
 /// Note de « Lancer au démarrage » (texte demandé, v0.7.2).
 pub const TEXTE_NOTE_LANCER: &str =
     "Si cette case est cochée, RustPiz démarrera automatiquement au démarrage de Windows. Sinon, \
@@ -125,6 +144,15 @@ pub const ECART_COLONNE: i32 = 16;
 pub const MARGE_SAISIE: i32 = 8;
 /// Taille du logo de la section « À propos ».
 pub const TAILLE_LOGO_A_PROPOS: i32 = 64;
+/// Sélecteur de couleur (v0.8.3) : écart roue -> barre de luminosité,
+/// écart barre -> colonne de droite, largeur du cadre du code hexadécimal,
+/// écart cadre -> aperçu, largeur minimale et écart des boutons.
+pub const ECART_ROUE_BARRE: i32 = 8;
+pub const ECART_COLONNE_COULEUR: i32 = 16;
+pub const LARGEUR_HEX: i32 = 92;
+pub const ECART_APERCU: i32 = 8;
+pub const LARGEUR_BOUTON_PAGE_MIN: i32 = 96;
+pub const ECART_BOUTONS_PAGE: i32 = 8;
 
 /// Hauteur d'une rangée de contrôle pour la ligne de texte `ligne`.
 pub fn hauteur_rangee(dpi: u32, ligne: i32) -> i32 {
@@ -307,10 +335,16 @@ impl Page<'_> {
         self.elements.push(Element { id, genre, texte: texte.to_string(), rect });
     }
 
-    /// Écart vertical de `v` px logiques (moitié en densité compacte).
-    fn espace(&mut self, v: i32) {
+    /// Écart vertical de `v` px logiques (moitié en densité compacte), en
+    /// pixels.
+    fn ecart(&self, v: i32) -> i32 {
         let v = if self.densite == Densite::Compacte { (v + 1) / 2 } else { v };
-        self.y += self.e(v);
+        self.e(v)
+    }
+
+    /// Avance de l'écart vertical de `v` px logiques.
+    fn espace(&mut self, v: i32) {
+        self.y += self.ecart(v);
     }
 
     /// Interrupteur ou case, toute la largeur.
@@ -369,6 +403,60 @@ impl Page<'_> {
         let r = Rect::new(self.zone.gauche, self.y, self.zone.droite, self.y + h);
         self.pousser(id, Genre::Liste, "", r);
         self.y += h;
+    }
+
+    /// Sélecteur de la couleur d'accentuation (v0.8.3) :
+    ///
+    /// ```text
+    /// +--------+ +-+  [#4CC2FF ]  [■ Couleur du thème      ]
+    /// |  roue  | | |  Favoris
+    /// |        | | |  ■ ■ ■ ■ ■ ■
+    /// +--------+ +-+  ■ ■ ■ ■ ■ ■
+    /// [Ajouter aux favoris] [Retirer des favoris] [Réinitialiser]
+    /// ```
+    ///
+    /// Roue et barre de luminosité à gauche (carrés de taille fixe au DPI),
+    /// colonne de droite : code hexadécimal + aperçu, puis la grille des
+    /// favoris ; boutons en dessous, renvoyés à la ligne si la largeur
+    /// manque.
+    fn selecteur_couleur(&mut self) {
+        let z = self.zone;
+        let haut = self.y;
+        let marge = self.e(MARGE_FOCUS);
+        let cote = self.e(DIAMETRE_ROUE) + 2 * marge;
+        let roue = Rect::new(z.gauche, haut, z.gauche + cote, haut + cote);
+        let xb = roue.droite + self.e(ECART_ROUE_BARRE);
+        let barre = Rect::new(xb, haut, xb + self.e(LARGEUR_BARRE_VALEUR) + 2 * marge, haut + cote);
+        let x0 = barre.droite + self.e(ECART_COLONNE_COULEUR);
+        let h = self.rangee();
+        let hex = Rect::new(x0, haut, (x0 + self.e(LARGEUR_HEX)).min(z.droite), haut + h);
+        let apercu = Rect::new((hex.droite + self.e(ECART_APERCU)).min(z.droite - 1), haut, z.droite, haut + h);
+        self.pousser(ID_ROUE_ACCENT, Genre::Roue, "", roue);
+        self.pousser(ID_VALEUR_ACCENT, Genre::BarreValeur, "", barre);
+        self.pousser(ID_ED_HEX, Genre::ChampHex, "", hex);
+        self.pousser(ID_APERCU_ACCENT, Genre::Apercu, "", apercu);
+        let y = hex.bas + self.ecart(6);
+        let lbl = Rect::new(x0, y, z.droite, y + self.m.ligne() + self.e(4));
+        self.pousser(ID_LBL_FAVORIS, Genre::Libelle, TEXTE_LBL_FAVORIS, lbl);
+        let y = lbl.bas + self.ecart(2);
+        let (gl, gh) = taille_grille(self.dpi);
+        let grille = Rect::new(x0, y, (x0 + gl).min(z.droite), y + gh);
+        self.pousser(ID_FAVORIS, Genre::Favoris, "", grille);
+        self.y = roue.bas.max(grille.bas);
+        self.espace(10);
+        // Boutons : largeur du texte + marges, à la ligne si nécessaire.
+        let mut x = z.gauche;
+        let mut y = self.y;
+        for (id, texte) in BOUTONS_ACCENT.iter().zip(TEXTES_BOUTONS_ACCENT) {
+            let l = (self.m.largeur(texte) + self.e(32)).max(self.e(LARGEUR_BOUTON_PAGE_MIN)).min(z.largeur());
+            if x > z.gauche && x + l > z.droite {
+                x = z.gauche;
+                y += h + self.ecart(6);
+            }
+            self.pousser(*id, Genre::Bouton, texte, Rect::new(x, y, x + l, y + h));
+            x += l + self.e(ECART_BOUTONS_PAGE);
+        }
+        self.y = y + h;
     }
 
     /// Colonne des libellés pour ces textes.
@@ -513,6 +601,10 @@ pub fn elements(
             p.rangee_controle(colonne, (ID_LBL_MODE, ID_CB_MODE), Genre::Liste, "Mode de couleur", courte);
             p.espace(4);
             p.texte(ID_NOTE_MODE, TEXTE_NOTE_MODE, 1);
+            p.espace(12);
+            p.libelle(ID_LBL_ACCENT, TEXTE_LBL_ACCENT);
+            p.espace(4);
+            p.selecteur_couleur();
             p.espace(16);
             p.bascule(ID_CASE_LANCER, Genre::Case, "Lancer au démarrage");
             p.espace(4);
@@ -613,6 +705,7 @@ pub fn largeur_texte_requise(e: &Element, m: &dyn Mesureur, dpi: u32) -> Option<
         Genre::Interrupteur | Genre::Case => Some(largeur_bascule(e.genre, m.largeur(&e.texte), dpi)),
         Genre::Libelle => Some(m.largeur(&e.texte)),
         Genre::Lien => Some(m.largeur(&e.texte) + echelle(8, dpi)),
+        Genre::Bouton => Some(m.largeur(&e.texte) + echelle(16, dpi)),
         _ => None,
     }
 }
@@ -1128,5 +1221,62 @@ mod tests {
             assert_eq!(d.densite, Densite::Compacte, "{}", ec.nom);
             assert_eq!(d.defilement.is_some(), defile, "{}", ec.nom);
         }
+    }
+
+    /// Sélecteur de couleur (v0.8.3) : tailles fixes au DPI, alignements,
+    /// boutons entiers, rien hors de la page, à tous les DPI et densités.
+    #[test]
+    fn selecteur_de_couleur() {
+        for dpi in DPIS {
+            for car in [6.0f32, 7.0, 8.0] {
+                let m = Estimation { dpi, car };
+                for densite in [Densite::Normale, Densite::Compacte] {
+                    let mut mes = mesures(&m);
+                    mes.densite = densite;
+                    let d = disposer(mes, &m, &ctx(""));
+                    let virt = d.page_virtuelle();
+                    let els = elements(Section::Options, virt, dpi, &m, &ctx(""), densite);
+                    let r = |id| els.iter().find(|e| e.id == id).map(|e| e.rect).expect("élément");
+                    let roue = r(ID_ROUE_ACCENT);
+                    assert_eq!(roue.largeur(), roue.hauteur());
+                    assert_eq!(roue.largeur(), echelle(DIAMETRE_ROUE, dpi) + 2 * echelle(MARGE_FOCUS, dpi));
+                    let barre = r(ID_VALEUR_ACCENT);
+                    assert_eq!((barre.haut, barre.bas), (roue.haut, roue.bas));
+                    assert!(barre.gauche > roue.droite);
+                    let hex = r(ID_ED_HEX);
+                    let apercu = r(ID_APERCU_ACCENT);
+                    let grille = r(ID_FAVORIS);
+                    assert!(hex.gauche > barre.droite && apercu.gauche > hex.droite);
+                    assert_eq!(grille.gauche, hex.gauche);
+                    assert_eq!((grille.largeur(), grille.hauteur()), taille_grille(dpi));
+                    // Place pour « #RRGGBB » dans le champ et pour le texte de l'aperçu.
+                    let z = zone_saisie(hex, m.ligne(), dpi);
+                    assert!(m.largeur("#WWWWWW") <= z.largeur(), "{dpi} {car}");
+                    // (estimation prudente de 7 px/caractère au plus, comme les
+                    // autres tests de troncature ; au-delà : points de suspension).
+                    if car <= 7.0 {
+                        assert!(m.largeur("Couleur personnalisée") + echelle(40, dpi) <= apercu.largeur(), "{dpi} {car}");
+                    }
+                    // Boutons sous la roue et la grille, dans l'ordre, sans chevauchement.
+                    let boutons: Vec<Rect> = BOUTONS_ACCENT.iter().map(|id| r(*id)).collect();
+                    for b in &boutons {
+                        assert!(b.haut >= roue.bas.max(grille.bas), "{dpi} {car}");
+                    }
+                    assert!(r(ID_CASE_LANCER).haut >= boutons.iter().map(|b| b.bas).max().unwrap_or(0));
+                    assert!(r(ID_LBL_ACCENT).bas <= roue.haut && r(ID_NOTE_MODE).bas <= r(ID_LBL_ACCENT).haut);
+                }
+            }
+        }
+        // Disposition nominale (96 DPI, 7 px/caractère) : boutons sur une ligne.
+        let m = Estimation { dpi: 96, car: 7.0 };
+        let d = disposition(&m, "");
+        let els = elements(Section::Options, d.page, 96, &m, &ctx(""), d.densite);
+        let hauts: Vec<i32> =
+            els.iter().filter(|e| BOUTONS_ACCENT.contains(&e.id)).map(|e| e.rect.haut).collect();
+        assert_eq!(hauts.len(), 3);
+        assert!(hauts.iter().all(|h| *h == hauts[0]));
+        // La section Options n'agrandit pas la fenêtre nominale.
+        let h = hauteur_section(Section::Options, d.page, 96, &m, &ctx(""), d.densite);
+        assert!(h <= d.page.hauteur(), "{h} > {}", d.page.hauteur());
     }
 }
