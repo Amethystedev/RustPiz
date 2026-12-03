@@ -21,7 +21,7 @@ use windows::Win32::UI::Shell::SetWindowSubclass;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, GetDlgItem, GetWindowLongPtrW, GetWindowRect, SendMessageW,
     SetWindowLongPtrW, SetWindowPos, BS_OWNERDRAW, CBS_DROPDOWNLIST, CBS_HASSTRINGS,
-    CBS_OWNERDRAWFIXED, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CB_SETITEMHEIGHT,
+    CBS_OWNERDRAWFIXED, CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, CB_SETITEMHEIGHT,
     ES_AUTOHSCROLL, ES_CENTER, ES_READONLY, ES_UPPERCASE, GWLP_USERDATA, HMENU, SBS_VERT, SWP_NOACTIVATE,
     SWP_NOSIZE, SWP_NOZORDER, WINDOW_EX_STYLE, WINDOW_STYLE, WM_SETFONT, WM_SETTEXT, WS_CHILD,
     WS_GROUP, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
@@ -38,9 +38,10 @@ use super::disposition::{
     elements_visibles_liste, Disposition, Rect, BOUTON_FERMER, BOUTON_TESTER, BOUTON_VALIDER,
 };
 use super::ids::*;
+use super::liste_effets::{self, EntreeEffet};
 use super::mise_en_page::{hauteur_rangee, zone_saisie, Element, Genre};
-use super::{large, CADRES, RACCOURCIS};
-use crate::animations::{self, EffetAnimation, Moteur};
+use super::{large, CADRES, ENTREES_EFFETS, RACCOURCIS};
+use crate::animations::{self, perso, EffetAnimation, Moteur};
 use crate::apparence::ModeCouleur;
 use crate::config::{self, Config};
 use crate::dwm::EffetDwm;
@@ -331,6 +332,55 @@ pub(super) fn libelle_effet(effet: EffetAnimation) -> String {
     }
 }
 
+/// Entrées de la liste des effets (intégrés, puis effets perso installés)
+/// et index de `selection` (nom de configuration) : voir
+/// [`liste_effets::construire`].
+fn entrees_effets(selection: &str) -> (Vec<EntreeEffet>, usize) {
+    let integres: Vec<(String, String)> = EffetAnimation::TOUS
+        .iter()
+        .map(|e| (e.nom_config().to_string(), libelle_effet(*e)))
+        .collect();
+    let perso: Vec<(String, String)> = perso::lister()
+        .into_iter()
+        .map(|r| {
+            let libelle = liste_effets::libelle_perso(&r.nom, animations::effet_perso_disponible(r.cle));
+            (r.id.nom_config(), libelle)
+        })
+        .collect();
+    liste_effets::construire(&integres, &perso, selection)
+}
+
+/// Mémorise les noms de configuration des entrées de la liste des effets
+/// (même index que la liste déroulante).
+fn memoriser_entrees_effets(entrees: Vec<EntreeEffet>) {
+    ENTREES_EFFETS.with(|c| match c.try_borrow_mut() {
+        Ok(mut c) => *c = entrees.into_iter().map(|e| e.nom_config).collect(),
+        Err(_) => logging::avertir("Paramètres : liste des effets occupée, noms non mémorisés."),
+    });
+}
+
+/// Nom de configuration de l'entrée `index` de la liste des effets.
+pub(super) fn nom_effet_liste(index: usize) -> Option<String> {
+    ENTREES_EFFETS.with(|c| c.try_borrow().ok().and_then(|c| c.get(index).cloned()))
+}
+
+/// Reconstruit la liste des effets (après un import ou une suppression)
+/// avec `selection` (nom de configuration) sélectionnée, et met à jour le
+/// texte d'état de la section.
+pub(super) unsafe fn remplir_liste_effets(hwnd: HWND, selection: &str) {
+    let Ok(h) = GetDlgItem(Some(hwnd), ID_CB_EFFET) else { return };
+    let (entrees, index) = entrees_effets(selection);
+    let libelles: Vec<Vec<u16>> = entrees.iter().map(|e| large(&e.libelle)).collect();
+    memoriser_entrees_effets(entrees);
+    let _ = SendMessageW(h, CB_RESETCONTENT, None, None);
+    for texte in &libelles {
+        let _ = SendMessageW(h, CB_ADDSTRING, Some(WPARAM(0)), Some(LPARAM(texte.as_ptr() as isize)));
+    }
+    let _ = SendMessageW(h, CB_SETCURSEL, Some(WPARAM(index)), Some(LPARAM(0)));
+    let _ = InvalidateRect(Some(h), None, false);
+    definir_texte(hwnd, ID_ETAT_EFFETS, &texte_etat_effets());
+}
+
 /// État initial d'une bascule d'après la configuration.
 fn bascule_initiale(id: i32, cfg: &Config) -> bool {
     match id {
@@ -386,9 +436,12 @@ fn liste_initiale(id: i32, cfg: &Config) -> (Vec<String>, usize) {
             (choix, 0)
         }
         ID_CB_EFFET => {
-            let initial = EffetAnimation::depuis_nom(&cfg.effet_fenetre).unwrap_or(EffetAnimation::Zoom);
-            let index = EffetAnimation::TOUS.iter().position(|e| *e == initial).unwrap_or(0);
-            (EffetAnimation::TOUS.iter().map(|e| libelle_effet(*e)).collect(), index)
+            // Effets intégrés puis effets perso (v0.9.0) ; noms de
+            // configuration mémorisés pour « Valider » / « Tester ».
+            let (entrees, index) = entrees_effets(&cfg.effet_fenetre);
+            let libelles = entrees.iter().map(|e| e.libelle.clone()).collect();
+            memoriser_entrees_effets(entrees);
+            (libelles, index)
         }
         ID_CB_THEME => {
             let themes = themes_barre::tries_par_nom();
@@ -534,15 +587,25 @@ pub(super) fn texte_etat_effets() -> String {
             "Animations indisponibles : {raison}. Les réglages sont enregistrés mais restent sans effet."
         ));
     }
-    if EffetAnimation::TOUS
+    let perso = perso::lister();
+    let perso_indisponibles = perso
         .iter()
-        .any(|e| e.moteur() == Moteur::Shader && !animations::effet_disponible(*e))
+        .filter(|r| !animations::effet_perso_disponible(r.cle))
+        .count();
+    if perso_indisponibles > 0
+        || EffetAnimation::TOUS
+            .iter()
+            .any(|e| e.moteur() == Moteur::Shader && !animations::effet_disponible(*e))
     {
         lignes.push(
             "Un effet « indisponible » n'a pas pu être compilé par le GPU : le choisir puis \
              Valider retente sa compilation (détails dans journal.log)."
                 .to_string(),
         );
+    }
+    let ignores = perso::ignores();
+    if ignores > 0 {
+        lignes.push(format!("{ignores} fichier(s) d'effet perso ignoré(s) : voir journal.log."));
     }
     lignes.join("\r\n")
 }

@@ -6,18 +6,17 @@
 //! temps pour obtenir l'**ouverture** : les deux sens restent ainsi
 //! parfaitement symétriques.
 
-use super::catalogue::{EffetAnimation, Moteur};
-use super::courbes::{Courbe, Piste};
-use super::effets_shader;
+use std::rc::Rc;
 
-/// Sens de l'animation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Sens {
-    /// La fenêtre apparaît.
-    Ouverture,
-    /// La fenêtre disparaît.
-    Fermeture,
-}
+use super::catalogue::{EffetAnimation, Moteur};
+use super::choix::ChoixEffet;
+use super::courbes::{Courbe, Piste};
+use super::effets_shader::{self, CleShader};
+use super::perso::{self, EffetPerso, PistesUniformes};
+
+/// Sens de l'animation (défini depuis la v0.9.1 dans `rustpiz-rpfx`, dont
+/// les chronologies d'effets perso dépendent).
+pub use rustpiz_rpfx::Sens;
 
 /// Taille de la fenêtre animée, en pixels physiques.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,7 +26,7 @@ pub struct Taille {
 }
 
 /// Rayon des coins arrondis de Windows 11 (pixels).
-const RAYON_COINS: f32 = 8.0;
+pub const RAYON_COINS: f32 = 8.0;
 /// Échelle minimale de l'effet Zoom.
 const ECHELLE_ZOOM: f32 = 0.85;
 /// Échelle finale de l'effet Rétrécissement.
@@ -59,6 +58,43 @@ pub struct PlanAnimation {
     pub flou: Option<Piste>,
     /// Rayon des coins arrondis du découpage (px).
     pub rayon_coins: f32,
+    /// Décalage horizontal (px) ; effets perso seulement (`None` pour
+    /// tous les effets intégrés : chemin DirectComposition inchangé).
+    pub decalage_x: Option<Piste>,
+    /// Rotation (degrés, positif = sens horaire) autour de `centre` ;
+    /// effets perso seulement (`None` pour tous les effets intégrés).
+    pub rotation: Option<Piste>,
+}
+
+/// Source du pixel shader d'un plan à shader (v0.9.0).
+#[derive(Debug, Clone)]
+pub enum SourceShader {
+    Integre(EffetAnimation),
+    Perso(Rc<EffetPerso>),
+}
+
+impl SourceShader {
+    /// Clé du cache des shaders.
+    pub fn cle(&self) -> CleShader {
+        match self {
+            SourceShader::Integre(e) => CleShader::Integre(*e),
+            SourceShader::Perso(p) => CleShader::Perso(p.empreinte),
+        }
+    }
+
+    /// Nom affiché de l'effet.
+    pub fn nom(&self) -> String {
+        match self {
+            SourceShader::Integre(e) => e.nom().to_string(),
+            SourceShader::Perso(p) => format!("{} (perso)", p.nom()),
+        }
+    }
+}
+
+impl PartialEq for SourceShader {
+    fn eq(&self, autre: &Self) -> bool {
+        self.cle() == autre.cle()
+    }
 }
 
 /// Plan d'un effet à shader (v0.4.7) : la progression `p` (0 = fenêtre
@@ -66,7 +102,7 @@ pub struct PlanAnimation {
 /// transmise au pixel shader.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlanShader {
-    pub effet: EffetAnimation,
+    pub source: SourceShader,
     /// Durée totale (s).
     pub duree: f64,
     /// Marge (px) autour de la fenêtre de surimpression.
@@ -76,6 +112,10 @@ pub struct PlanShader {
     pub progression: Piste,
     /// Rayon des coins arrondis (px).
     pub rayon_coins: f32,
+    /// Pistes des uniformes de chronologie (effets perso ; `None` pour les
+    /// intégrés : tampon de constantes de 48 octets inchangé). En boîte :
+    /// les pistes occupent quelques centaines d'octets.
+    pub uniformes: Option<Box<PistesUniformes>>,
 }
 
 /// Plan d'animation, selon le moteur de l'effet.
@@ -113,6 +153,15 @@ pub fn construire_plan(effet: EffetAnimation, sens: Sens, taille: Taille) -> Opt
     }
 }
 
+/// Plan de l'effet choisi (intégré ou perso). `None` pour `Aucun` ou pour
+/// une taille nulle.
+pub fn construire_plan_choix(choix: &ChoixEffet, sens: Sens, taille: Taille) -> Option<Plan> {
+    match choix {
+        ChoixEffet::Integre(e) => construire_plan(*e, sens, taille),
+        ChoixEffet::Perso(p) => perso::construire_plan(p, sens, taille),
+    }
+}
+
 /// Plan d'un effet à shader : progression 0 -> 1 sur toute la durée
 /// (courbe de l'effet) en fermeture, inversée dans le temps en ouverture.
 fn construire_shader(effet: EffetAnimation, sens: Sens, taille: Taille) -> Option<PlanShader> {
@@ -130,11 +179,12 @@ fn construire_shader(effet: EffetAnimation, sens: Sens, taille: Taille) -> Optio
         Sens::Ouverture => fermeture.inverser_temps(),
     };
     Some(PlanShader {
-        effet,
+        source: SourceShader::Integre(effet),
         duree: t,
         marge_px: effets_shader::marge_px(parametres.marge, taille),
         progression,
         rayon_coins: RAYON_COINS,
+        uniformes: None,
     })
 }
 
@@ -170,6 +220,8 @@ pub fn construire(effet: EffetAnimation, sens: Sens, taille: Taille) -> Option<P
         decalage_y: None,
         flou: None,
         rayon_coins: RAYON_COINS,
+        decalage_x: None,
+        rotation: None,
     };
     match effet {
         EffetAnimation::Aucun
@@ -366,7 +418,8 @@ mod tests {
                 assert!((plan.duree() - p.duree).abs() < 1e-12);
                 assert_eq!(plan.marge_px(), p.marge_px);
                 assert!((p.rayon_coins - 8.0).abs() < f32::EPSILON);
-                assert_eq!(p.effet, e);
+                assert_eq!(p.source.cle(), CleShader::Integre(e));
+                assert!(p.uniformes.is_none());
             }
         }
     }
@@ -503,6 +556,29 @@ mod tests {
         };
         let p = construire(EffetAnimation::Glissement, Sens::Fermeture, grande).expect("plan");
         assert!((fin(&p.decalage_y, 0.0) - 80.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn integres_inchanges_par_les_effets_perso() {
+        for e in EffetAnimation::TOUS {
+            for sens in [Sens::Ouverture, Sens::Fermeture] {
+                let direct = construire_plan(e, sens, TAILLE);
+                let choix = construire_plan_choix(&ChoixEffet::Integre(e), sens, TAILLE);
+                assert_eq!(direct, choix, "{e:?} {sens:?}");
+                match direct {
+                    Some(Plan::Composition(p)) => {
+                        assert!(p.decalage_x.is_none(), "{e:?}");
+                        assert!(p.rotation.is_none(), "{e:?}");
+                    }
+                    Some(Plan::Shader(p)) => {
+                        assert!(p.uniformes.is_none(), "{e:?}");
+                        assert_eq!(p.source.cle(), CleShader::Integre(e));
+                        assert_eq!(p.source.nom(), e.nom());
+                    }
+                    None => assert_eq!(e, EffetAnimation::Aucun),
+                }
+            }
+        }
     }
 
     #[test]

@@ -6,17 +6,19 @@
 > Le rôle de l'humain s'est limité à décrire les besoins, tester l'application
 > sous Windows et valider (ou non) chaque version.
 
-> ✅ **État : tout fonctionne.** La v0.8.3 a été essayée sous Windows 11 et
-> validée. La mise à jour automatique est elle aussi validée.
+> ✅ **État : tout fonctionne.** La v0.9.1 et **RustPiz Studio** ont été
+> essayés sous Windows 11 et validés (effets personnalisés compris). La mise à
+> jour automatique est elle aussi validée.
 
 **RustPiz** (contraction de *Rust* et *Compiz*) est une application Windows native
 en **Rust** qui habille les fenêtres de Windows 11 d'effets modernes, le tout
-rendu par le GPU. Elle repose sur cinq grandes fonctionnalités :
+rendu par le GPU. Elle repose sur six grandes fonctionnalités :
 
 * 🪟 **Transparence** des fenêtres et effets DWM (Mica, Acrylique, Verre) ;
 * 🍮 **Jelly** : les fenêtres se déforment élastiquement quand on les déplace ;
 * ✨ **Effets d'ouverture et de fermeture** des fenêtres (fondu, zoom, feu,
-portail, pixellisation, etc.) ;
+portail, pixellisation, etc.), y compris **vos propres effets** créés avec
+l'éditeur **RustPiz Studio** ;
 * 🧱 **Barre des tâches** : 54 thèmes (Surface, Liquid Glass, Windows 7, XP, etc.) ;
 * 🖼️ **Miniatures personnalisées** : taille des aperçus de la barre des tâches
 (100 % à 300 %).
@@ -48,13 +50,14 @@ les autres processus. Seules les fonctions **Barre des tâches** et
 4. [Transparence](#transparence)
 5. [Jelly](#jelly)
 6. [Effets d'ouverture et de fermeture](#effets-douverture-et-de-fermeture)
-7. [Barre des tâches et miniatures](#barre-des-tâches-et-miniatures)
-8. [Options et À propos](#options-et-à-propos)
-9. [Configuration](#configuration-appdatarustpizconfigtoml)
-10. [Journalisation et limitations](#journalisation)
-11. [Compilation](#compilation-pour-les-développeurs)
-12. [Publier une version](#publier-une-version)
-13. [Licence](#licence)
+7. [Effets personnalisés et RustPiz Studio](#effets-personnalisés-et-rustpiz-studio)
+8. [Barre des tâches et miniatures](#barre-des-tâches-et-miniatures)
+9. [Options et À propos](#options-et-à-propos)
+10. [Configuration](#configuration-appdatarustpizconfigtoml)
+11. [Journalisation et limitations](#journalisation)
+12. [Compilation](#compilation-pour-les-développeurs)
+13. [Publier une version](#publier-une-version)
+14. [Licence](#licence)
 
 ## Installation
 
@@ -390,7 +393,9 @@ jouée à l'envers).
 |-|-|
 |**Animer l'ouverture des fenêtres**|Interrupteur (désactivé par défaut)|
 |**Animer la fermeture des fenêtres**|Interrupteur (désactivé par défaut)|
-|**Effet d'animation des fenêtres**|Liste de tous les effets disponibles|
+|**Effet d'animation des fenêtres**|Liste de tous les effets disponibles (intégrés et personnalisés, suffixe « (perso) »)|
+|**Importer un effet…**|Installe un effet personnalisé `.rpfx` (aussi par glisser-déposer sur la fenêtre)|
+|**Supprimer l'effet sélectionné**|Supprime l'effet personnalisé choisi dans la liste (avec confirmation)|
 
 ### Effets disponibles
 
@@ -426,6 +431,33 @@ temps, elle s'affiche sans animation ; si Windows refuse le masquage,
 l'animation d'ouverture est désactivée automatiquement pour la session ;
 * si le processus est tué pendant une animation d'ouverture, la fenêtre
 concernée pourrait rester masquée : la fermer puis la rouvrir ;
+
+## Effets personnalisés et RustPiz Studio
+
+Vous pouvez créer vos propres effets d'ouverture et de fermeture et les ajouter
+à RustPiz. Un effet est un petit fichier **`.rpfx`** (la fermeture est décrite
+par une timeline à images clés, l'ouverture la rejoue à l'envers), avec en
+option un shader HLSL pour les rendus plus poussés.
+
+* **Importer** : section *Effets Ouverture/Fermeture* → **Importer un effet…**,
+ou glissez un `.rpfx` sur la fenêtre des paramètres. Il est copié dans
+`%APPDATA%\RustPiz\effets\<id>.rpfx` puis choisi dans la liste comme « nom
+(perso) ». Un effet dont l'identifiant a disparu est remplacé par le fondu
+(`effet_fenetre = "perso:<id>"` dans `config.toml`).
+* **Créer** : **RustPiz Studio** (`rustpiz-studio-vX.Y.Z-windows-x64.exe`) est un
+éditeur séparé, qui n'alourdit pas RustPiz et se lance sans lui : timeline
+avec images clés, aperçu des transformations, éditeur de shader avec
+vérification, enregistrement `.rpfx` et installation directe dans RustPiz.
+Guide : [docs/studio.md](docs/studio.md).
+* **Format et exemples** : [docs/format-rpfx.md](docs/format-rpfx.md) décrit le
+format ; trois exemples prêts à importer sont dans
+[exemples-effets/](exemples-effets/) (Rebond, Vague, Dissolution).
+
+Un `.rpfx` ne contient aucun code exécutable, seulement des données et un pixel
+shader exécuté par le GPU ; il est entièrement revalidé à chaque chargement.
+N'installez que des effets dont vous acceptez l'auteur. Limites : l'aperçu de
+Studio est approximatif et ne rend pas les shaders ; les particules ne sont pas
+encore prises en charge.
 
 ## Barre des tâches et miniatures
 
@@ -609,7 +641,7 @@ le menu de l'icône, ou redémarrer).
 opacite_defaut = 80            # opacité en % (10 = très transparent, 100 = opaque)
 activer_au_demarrage = true
 transparence_explorateur = true # Explorateur transparent automatiquement
-effet_fenetre = "zoom"         # animation d'ouverture/fermeture
+effet_fenetre = "zoom"         # animation d'ouverture/fermeture ("perso:<id>" = effet personnalisé installé)
 effet_ouverture = false
 effet_fermeture = false
 jelly_actif = false            # effet Jelly au déplacement des fenêtres
@@ -687,7 +719,15 @@ cargo build --release
 ```
 
 L'exécutable est généré dans
-`target/x86_64-pc-windows-gnu/release/rustpiz.exe`.
+`target/x86_64-pc-windows-gnu/release/rustpiz.exe`. L'éditeur d'effets est un
+exécutable séparé (hors du build par défaut) :
+
+```bash
+cargo build --release -p rustpiz-studio
+```
+
+Le format `.rpfx` est géré par la bibliothèque pure `crates/rustpiz-rpfx`,
+testable sous Linux : `cargo test -p rustpiz-rpfx --target x86_64-unknown-linux-gnu`.
 
 ## Publier une version
 
@@ -700,7 +740,9 @@ version de l'exécutable est générée à partir de `Cargo.toml`.
 2. `cargo build --release`, puis copier l'exécutable sous le nom
 **obligatoire** `rustpiz-vX.Y.Z-windows-x64.exe`.
 3. Créer la release avec l'étiquette `vX.Y.Z`, ni brouillon ni préversion, avec
-ce seul fichier sous ce nom, et la marquer **Latest**.
+un seul fichier de ce nom (d'autres fichiers peuvent l'accompagner, comme
+`rustpiz-studio-vX.Y.Z-windows-x64.exe` : la mise à jour retient celui qui porte
+le nom exact), et la marquer **Latest**.
 4. Vérifier que le `digest` affiché par
 `gh release view vX.Y.Z --json assets` vaut `sha256:` suivi du résultat de
 `sha256sum rustpiz-vX.Y.Z-windows-x64.exe`. Sans `digest`, la release est

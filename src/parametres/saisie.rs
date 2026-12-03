@@ -17,12 +17,12 @@ use super::dessin::BIT_ACTIF;
 use super::habillage;
 use super::ids::*;
 use super::pages::{
-    bascule_bits, interrupteur_actif, interrupteur_touche, message, position_curseur,
-    selection_liste, CHOIX_DWM,
+    bascule_bits, interrupteur_actif, interrupteur_touche, message, nom_effet_liste,
+    position_curseur, selection_liste, CHOIX_DWM,
 };
 use super::selecteur;
 use super::{EFFET_CHOISI, RACCOURCIS};
-use crate::animations::{self, EffetAnimation};
+use crate::animations;
 use crate::apparence::ModeCouleur;
 use crate::config::{self, Parametres, Raccourcis};
 use crate::dwm::EffetDwm;
@@ -97,12 +97,12 @@ pub(super) unsafe fn lire_saisie(hwnd: HWND) -> Option<Saisie> {
         }
     }
 
-    let effet = selection_liste(hwnd, ID_CB_EFFET)
-        .and_then(|i| EffetAnimation::TOUS.get(i).copied())
-        .unwrap_or_else(|| {
-            EffetAnimation::depuis_nom(&config::charger().effet_fenetre)
-                .unwrap_or(EffetAnimation::Zoom)
-        });
+    // Effet : nom de configuration de l'entrée choisie (intégré, perso, ou
+    // perso introuvable conservé tel quel, v0.9.0) ; sans sélection, celui
+    // du fichier est conservé (jamais remplacé en silence).
+    let effet_fenetre = selection_liste(hwnd, ID_CB_EFFET)
+        .and_then(nom_effet_liste)
+        .unwrap_or_else(|| config::charger().effet_fenetre);
     // Thème : index de la liste triée par nom (même ordre qu'à la
     // construction) ; sans sélection, le thème enregistré est conservé.
     let barre_theme = selection_liste(hwnd, ID_CB_THEME)
@@ -137,7 +137,7 @@ pub(super) unsafe fn lire_saisie(hwnd: HWND) -> Option<Saisie> {
         opacite_defaut: position_curseur(hwnd, ID_TB_OPACITE).unwrap_or(80).clamp(10, 100) as u8,
         activer_au_demarrage: interrupteur_actif(hwnd, ID_SW_DEMARRAGE),
         transparence_explorateur: interrupteur_actif(hwnd, ID_SW_EXPLORATEUR),
-        effet_fenetre: effet.nom_config().to_string(),
+        effet_fenetre,
         effet_ouverture: interrupteur_actif(hwnd, ID_SW_OUVERTURE),
         effet_fermeture: interrupteur_actif(hwnd, ID_SW_FERMETURE),
         jelly_actif: interrupteur_actif(hwnd, ID_SW_JELLY),

@@ -708,7 +708,11 @@ unsafe fn traiter_commande(hwnd: HWND, id: usize) {
     }
     match id {
         CMD_PARAMETRES => parametres::ouvrir(),
-        CMD_RECHARGER => recharger_configuration(),
+        CMD_RECHARGER => {
+            // Effets perso relus d'abord : `effet_fenetre` peut en désigner un.
+            animations::perso::recharger_registre();
+            recharger_configuration();
+        }
         CMD_QUITTER => {
             let _ = DestroyWindow(hwnd);
         }

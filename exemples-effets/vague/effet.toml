@@ -1,0 +1,23 @@
+# Effet « Vague » : avec shader. p0 = amplitude (pixels), p1 = fréquence.
+format = 1
+id = "vague"
+nom = "Vague"
+auteur = "RustPiz"
+version = "1.0.0"
+licence = "CC0-1.0"
+description = "La fenêtre ondule puis s'efface."
+duree_ms = 600
+marge = 0.05
+courbe_progression = "entree_sortie"
+
+[pistes.p0]
+images = [ { t = 0, v = 0 }, { t = 0.5, v = 18, interp = "sortie" }, { t = 1, v = 30 } ]
+
+[pistes.p1]
+images = [ { t = 0, v = 6 } ]
+
+[pistes.opacite]
+images = [ { t = 0, v = 1 }, { t = 0.6, v = 1 }, { t = 1, v = 0, interp = "entree" } ]
+
+[pistes.decalage_y]
+images = [ { t = 0, v = 0 }, { t = 1, v = 0.04, interp = "entree" } ]

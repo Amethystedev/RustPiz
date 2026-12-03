@@ -1,0 +1,59 @@
+[package]
+name = "rustpiz-studio"
+description = "RustPiz Studio : éditeur des effets d'ouverture/fermeture RustPiz (.rpfx), Win32 natif"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-only"
+
+# Exécutable séparé `rustpiz-studio.exe`. Membre du workspace mais hors de
+# `default-members` : `cargo build --release` (racine) ne le construit pas.
+# Construction : `cargo build --release -p rustpiz-studio`.
+# Tests de la logique pure (hôte Linux) :
+# `cargo test -p rustpiz-studio --lib --target x86_64-unknown-linux-gnu`.
+
+[lib]
+name = "rustpiz_studio"
+path = "src/lib.rs"
+
+[[bin]]
+name = "rustpiz-studio"
+path = "src/main.rs"
+
+[dependencies]
+# Format des effets (lecture, validation, édition, écriture) : bibliothèque
+# pure partagée avec RustPiz.
+rustpiz-rpfx.workspace = true
+# Lecture TOLÉRANTE de `couleur_accent` dans le config.toml de RustPiz
+# (`fichiers::accent_depuis_config`). Pas une crate nouvelle : même version
+# que RustPiz et rustpiz-rpfx (`[workspace.dependencies]`).
+toml.workspace = true
+
+# Coque Win32 (phase B). Même version que RustPiz ; toutes ces features
+# figurent déjà dans le Cargo.toml racine (aucune n'est nouvelle pour le
+# dépôt, aucune crate ajoutée). Jamais compilé sur un hôte non Windows (les
+# tests de la bibliothèque restent purs).
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    # Fenêtres, menus, contrôles natifs, boîtes de dialogue.
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Controls",
+    "Win32_UI_Controls_Dialogs",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_HiDpi",
+    # Glisser-déposer (DragQueryFileW), dossier %APPDATA% (SHGetKnownFolderPath).
+    "Win32_UI_Shell",
+    # Dessin (double tampon, GdiAlphaBlend), barre de titre sombre.
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Dwm",
+    # Mode clair/sombre de Windows (AppsUseLightTheme).
+    "Win32_System_Registry",
+    # COM autour des boîtes « Ouvrir » / « Enregistrer sous ».
+    "Win32_System_Com",
+    # Compilation de contrôle : d3dcompiler_47.dll chargée dynamiquement
+    # (LoadLibraryExW System32) et blobs ID3DBlob.
+    "Win32_System_LibraryLoader",
+    "Win32_Graphics_Direct3D",
+    # Écriture atomique (MoveFileExW).
+    "Win32_Storage_FileSystem",
+] }

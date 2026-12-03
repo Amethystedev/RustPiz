@@ -19,7 +19,24 @@
 //! - un pixel shader PAR EFFET, compilé à la demande : un shader fautif
 //!   ne rend indisponible que son effet ([`EchecEffet::Indisponible`]),
 //!   les autres restent utilisables. Les échecs sont mémorisés jusqu'à
-//!   [`oublier_echec`] (choix d'un effet dans le menu).
+//!   [`oublier_echec`] / [`oublier_echecs_perso`] (choix d'un effet).
+//!
+//! v0.9.0 : le cache est indexé par [`CleShader`] (effet intégré, ou effet
+//! perso désigné par l'empreinte SHA-256 de son paquet). Un effet perso
+//! utilise un tampon de constantes de 112 octets (`ConstantesPerso`) dont
+//! l'extension est réévaluée à chaque image depuis sa chronologie ; les
+//! effets intégrés gardent EXACTEMENT leur tampon de 48 octets et leur
+//! source HLSL.
+//!
+//! LIMITE (effets perso) : la compilation du préchauffage et de la première
+//! utilisation est SYNCHRONE sur le fil de l'interface, SANS délai maximal
+//! (`D3DCompile` ne peut pas être interrompu). Seule la compilation de
+//! contrôle de l'import est bornée (fil dédié, 3 s). La durée est bornée en
+//! pratique par les règles lexicales de `rustpiz_rpfx::hlsl` (pas de boucle
+//! imbriquée ni de récursion, 16 fonctions, code déplié limité) et parce
+//! qu'un paquet installé a passé cette compilation de contrôle ; un fichier
+//! déposé à la main dans le dossier des effets, sans import, n'a pas passé
+//! ce contrôle et reste compilé paresseusement ici (inchangé).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -62,15 +79,19 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use super::capture::{texte_bornes, DerniereTrame};
 use super::catalogue::EffetAnimation;
 use super::courbes::Piste;
+use super::perso::{self, PistesUniformes};
 use super::d3d_commun::{
     compiler, en_pmv2, etape, multifil, refus, sortie, verifier_adaptateur, EchecD3d, VerrouD3d,
 };
-use super::effets_shader::{self, ConstantesEffet};
+use super::effets_shader::{
+    self, CleShader, ConstantesEffet, ConstantesPerso, TAILLE_CONSTANTES_INTEGRE,
+    TAILLE_CONSTANTES_PERSO,
+};
 use super::erreur::ErreurAnimation;
 use super::gpu::ContexteGpu;
 use super::hlsl_effets::VS_HLSL;
 use super::jelly::taille_max_texture;
-use super::plan::{PlanShader, Sens};
+use super::plan::{PlanShader, Sens, SourceShader};
 use super::surimpression;
 use crate::logging;
 
@@ -87,7 +108,9 @@ pub enum EchecEffet {
     /// fonctionnalité... — tous les effets à shader sont concernés).
     /// Mémorisé jusqu'à [`oublier_echec`].
     Indisponible {
-        effet: EffetAnimation,
+        cle: CleShader,
+        /// Nom affiché de l'effet.
+        nom: String,
         global: bool,
         etape: String,
         motif: String,
@@ -103,20 +126,30 @@ impl std::fmt::Display for EchecEffet {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             EchecEffet::Indisponible {
-                effet,
+                nom,
                 global,
                 etape,
                 motif,
+                ..
             } => write!(
                 f,
-                "effet « {} » indisponible{} — étape « {etape} » : {motif}",
-                effet.nom(),
+                "effet « {nom} » indisponible{} — étape « {etape} » : {motif}",
                 if *global { " (pipeline commun)" } else { "" }
             ),
             EchecEffet::Ponctuel { etape, motif } => {
                 write!(f, "échec ponctuel — étape « {etape} » : {motif}")
             }
             EchecEffet::PeripheriquePerdu(e) => write!(f, "périphérique perdu : {e}"),
+        }
+    }
+}
+
+impl EchecEffet {
+    /// Clé du shader indisponible (`None` pour les autres échecs).
+    pub fn cle_indisponible(&self) -> Option<CleShader> {
+        match self {
+            EchecEffet::Indisponible { cle, .. } => Some(*cle),
+            _ => None,
         }
     }
 }
@@ -173,7 +206,7 @@ struct Cache {
     /// Pointeur brut de l'`ID3D11Device` auquel le cache se rapporte.
     appareil: usize,
     base: EtatBase,
-    ps: HashMap<EffetAnimation, EtatPs>,
+    ps: HashMap<CleShader, EtatPs>,
 }
 
 thread_local! {
@@ -189,23 +222,29 @@ fn avec_cache<R>(f: impl FnOnce(&mut Cache) -> R) -> Option<R> {
     CACHE.with(|c| c.try_borrow_mut().ok().map(|mut g| f(&mut g)))
 }
 
-/// Vrai si l'effet est connu indisponible (shader ou base en échec
-/// mémorisé) pour le périphérique courant.
+/// Vrai si l'effet intégré est connu indisponible (shader ou base en
+/// échec mémorisé) pour le périphérique courant.
 pub fn est_indisponible(effet: EffetAnimation) -> bool {
+    est_indisponible_cle(CleShader::Integre(effet))
+}
+
+/// Vrai si le shader de la clé est connu indisponible (shader ou base en
+/// échec mémorisé) pour le périphérique courant.
+pub fn est_indisponible_cle(cle: CleShader) -> bool {
     avec_cache(|c| {
         matches!(c.base, EtatBase::Impossible { .. })
-            || matches!(c.ps.get(&effet), Some(EtatPs::Impossible { .. }))
+            || matches!(c.ps.get(&cle), Some(EtatPs::Impossible { .. }))
     })
     .unwrap_or(false)
 }
 
-/// Vrai si le pixel shader de l'effet est déjà compilé pour `d3d`.
-pub fn est_pret(d3d: &ID3D11Device, effet: EffetAnimation) -> bool {
+/// Vrai si le pixel shader de la clé est déjà compilé pour `d3d`.
+pub fn est_pret(d3d: &ID3D11Device, cle: CleShader) -> bool {
     let appareil = d3d.as_raw() as usize;
     avec_cache(|c| {
         c.appareil == appareil
             && matches!(c.base, EtatBase::Pret(_))
-            && matches!(c.ps.get(&effet), Some(EtatPs::Pret(_)))
+            && matches!(c.ps.get(&cle), Some(EtatPs::Pret(_)))
     })
     .unwrap_or(false)
 }
@@ -219,9 +258,23 @@ pub fn oublier_echec(effet: EffetAnimation) {
         if matches!(c.base, EtatBase::Impossible { .. }) {
             c.base = EtatBase::Vide;
         }
-        if matches!(c.ps.get(&effet), Some(EtatPs::Impossible { .. })) {
-            c.ps.remove(&effet);
+        let cle = CleShader::Integre(effet);
+        if matches!(c.ps.get(&cle), Some(EtatPs::Impossible { .. })) {
+            c.ps.remove(&cle);
         }
+    });
+}
+
+/// Oublie les échecs mémorisés de TOUS les effets perso (et l'échec global
+/// de la base). Les shaders perso compilés restent en cache.
+pub fn oublier_echecs_perso() {
+    avec_cache(|c| {
+        if matches!(c.base, EtatBase::Impossible { .. }) {
+            c.base = EtatBase::Vide;
+        }
+        c.ps.retain(|cle, etat| {
+            !(matches!(cle, CleShader::Perso(_)) && matches!(etat, EtatPs::Impossible { .. }))
+        });
     });
 }
 
@@ -343,17 +396,21 @@ fn texte_avertissements(a: &str) -> String {
     if a.is_empty() {
         String::new()
     } else {
-        format!(" — avertissements du compilateur : {a}")
+        format!(
+            " — avertissements du compilateur : {}",
+            perso::texte_journal(a)
+        )
     }
 }
 
 /// Base en cache pour `d3d` (construite au besoin).
-unsafe fn base(d3d: &ID3D11Device, effet: EffetAnimation) -> Result<Rc<Base>, EchecEffet> {
+unsafe fn base(d3d: &ID3D11Device, source: &SourceShader) -> Result<Rc<Base>, EchecEffet> {
     aligner_cache(d3d.as_raw() as usize);
     let en_cache = avec_cache(|c| match &c.base {
         EtatBase::Pret(b) => Some(Ok(b.clone())),
         EtatBase::Impossible { etape, motif } => Some(Err(EchecEffet::Indisponible {
-            effet,
+            cle: source.cle(),
+            nom: source.nom(),
             global: true,
             etape: format!("{etape} (échec mémorisé)"),
             motif: motif.clone(),
@@ -387,7 +444,8 @@ unsafe fn base(d3d: &ID3D11Device, effet: EffetAnimation) -> Result<Rc<Base>, Ec
                     }
                 });
                 Err(EchecEffet::Indisponible {
-                    effet,
+                    cle: source.cle(),
+                    nom: source.nom(),
                     global: true,
                     etape: e.etape,
                     motif: e.motif,
@@ -403,12 +461,15 @@ unsafe fn base(d3d: &ID3D11Device, effet: EffetAnimation) -> Result<Rc<Base>, Ec
 /// durée de compilation si elle vient d'avoir lieu.
 unsafe fn pixel_shader(
     d3d: &ID3D11Device,
-    effet: EffetAnimation,
+    source_shader: &SourceShader,
 ) -> Result<(ID3D11PixelShader, Option<Duration>), EchecEffet> {
-    let en_cache = avec_cache(|c| match c.ps.get(&effet) {
+    let cle = source_shader.cle();
+    let nom = source_shader.nom();
+    let en_cache = avec_cache(|c| match c.ps.get(&cle) {
         Some(EtatPs::Pret(ps)) => Some(Ok(ps.clone())),
         Some(EtatPs::Impossible { etape, motif }) => Some(Err(EchecEffet::Indisponible {
-            effet,
+            cle,
+            nom: nom.clone(),
             global: false,
             etape: format!("{etape} (échec mémorisé)"),
             motif: motif.clone(),
@@ -419,13 +480,13 @@ unsafe fn pixel_shader(
     if let Some(r) = en_cache {
         return r.map(|ps| (ps, None));
     }
-    let contexte = format!("Effet GPU « {} » (pixel shader)", effet.nom());
+    let contexte = format!("Effet GPU « {nom} » (pixel shader)");
     let c = contexte.as_str();
     let debut = Instant::now();
     let memoriser = |etape: &str, motif: &str| {
         avec_cache(|cache| {
             cache.ps.insert(
-                effet,
+                cle,
                 EtatPs::Impossible {
                     etape: etape.to_string(),
                     motif: motif.to_string(),
@@ -433,29 +494,27 @@ unsafe fn pixel_shader(
             )
         });
         EchecEffet::Indisponible {
-            effet,
+            cle,
+            nom: nom.clone(),
             global: false,
             etape: etape.to_string(),
             motif: motif.to_string(),
         }
     };
-    let (Some(parametres), Some(source)) = (
-        effets_shader::parametres(effet),
-        effets_shader::source_ps(effet),
-    ) else {
+    let Some((nom_source, source)) = source_hlsl(source_shader) else {
         let e = refus(c, "source HLSL", "effet sans shader".into());
         return Err(memoriser(&e.etape, &e.motif));
     };
     let compile = match compiler(
         &source,
-        parametres.nom_source,
+        nom_source,
         "ps_effet",
         "ps_4_0",
         MAX_MESSAGE_COMPILATEUR,
     ) {
         Ok(v) => v,
         Err(m) => {
-            let e = refus(c, &format!("D3DCompile ({})", parametres.nom_source), m);
+            let e = refus(c, &format!("D3DCompile ({nom_source})"), m);
             logging::avertir(&format!(
                 "{c} : échec mémorisé, cet effet est indisponible (les autres effets restent \
                  utilisables)."
@@ -464,9 +523,22 @@ unsafe fn pixel_shader(
         }
     };
     let duree_compilation = debut.elapsed();
+    if matches!(source_shader, SourceShader::Perso(_)) && compile.code.len() > perso::BYTECODE_MAX
+    {
+        let e = refus(
+            c,
+            &format!("D3DCompile ({nom_source})"),
+            format!(
+                "bytecode de {} octets (maximum {} octets)",
+                compile.code.len(),
+                perso::BYTECODE_MAX
+            ),
+        );
+        return Err(memoriser(&e.etape, &e.motif));
+    }
     logging::info(&format!(
         "{c} : D3DCompile {} OK ({} octets, t = {} µs){}.",
-        parametres.nom_source,
+        nom_source,
         compile.code.len(),
         duree_compilation.as_micros(),
         texte_avertissements(&compile.avertissements)
@@ -488,25 +560,38 @@ unsafe fn pixel_shader(
         Ok(ps) => ps,
         Err(e) => return Err(memoriser(&e.etape, &e.motif)),
     };
-    avec_cache(|cache| cache.ps.insert(effet, EtatPs::Pret(ps.clone())));
+    avec_cache(|cache| cache.ps.insert(cle, EtatPs::Pret(ps.clone())));
     Ok((ps, Some(debut.elapsed())))
+}
+
+/// Nom de source (messages du compilateur) et source HLSL complète du
+/// pixel shader : effet intégré (prélude + corps + épilogue, inchangés) ou
+/// effet perso (`perso::composer_hlsl`). `None` : effet sans shader.
+fn source_hlsl(source: &SourceShader) -> Option<(&'static str, String)> {
+    match source {
+        SourceShader::Integre(e) => {
+            let parametres = effets_shader::parametres(*e)?;
+            Some((parametres.nom_source, effets_shader::source_ps(*e)?))
+        }
+        SourceShader::Perso(p) => Some(("shader.hlsl", perso::composer_hlsl(p)?)),
+    }
 }
 
 /// Base + pixel shader de l'effet.
 unsafe fn pipeline(
     d3d: &ID3D11Device,
-    effet: EffetAnimation,
+    source: &SourceShader,
 ) -> Result<(Rc<Base>, ID3D11PixelShader, Option<Duration>), EchecEffet> {
-    let b = base(d3d, effet)?;
-    let (ps, duree) = pixel_shader(d3d, effet)?;
+    let b = base(d3d, source)?;
+    let (ps, duree) = pixel_shader(d3d, source)?;
     Ok((b, ps, duree))
 }
 
 /// Compile (si nécessaire) la base et le pixel shader de l'effet. Renvoie
 /// la durée de la compilation (nulle si déjà en cache).
-pub fn prechauffer(gpu: &ContexteGpu, effet: EffetAnimation) -> Result<Duration, EchecEffet> {
+pub fn prechauffer(gpu: &ContexteGpu, source: &SourceShader) -> Result<Duration, EchecEffet> {
     let debut = Instant::now();
-    let (_, _, compile) = unsafe { pipeline(&gpu.d3d, effet)? };
+    let (_, _, compile) = unsafe { pipeline(&gpu.d3d, source)? };
     Ok(if compile.is_some() {
         debut.elapsed()
     } else {
@@ -521,7 +606,8 @@ pub fn prechauffer(gpu: &ContexteGpu, effet: EffetAnimation) -> Result<Duration,
 /// Surimpression d'un effet à shader. La fenêtre est détruite au `Drop`.
 pub struct RenduEffet {
     id: u32,
-    effet: EffetAnimation,
+    /// Nom affiché de l'effet (journal).
+    nom: String,
     fenetre: HWND,
     contexte: ID3D11DeviceContext,
     multithread: Option<ID3D11Multithread>,
@@ -533,7 +619,12 @@ pub struct RenduEffet {
     swapchain: IDXGISwapChain1,
     vue_cible: ID3D11RenderTargetView,
     taille_cible: (u32, u32),
-    valeurs: ConstantesEffet,
+    /// Constantes (seuls les `taille_constantes` premiers octets sont
+    /// transmis : 48 pour un effet intégré, 112 pour un effet perso).
+    valeurs: ConstantesPerso,
+    taille_constantes: u32,
+    /// Chronologie des uniformes (effets perso), évaluée à chaque image.
+    uniformes: Option<Box<PistesUniformes>>,
     progression: Piste,
     duree: f64,
     debut: Instant,
@@ -573,12 +664,12 @@ impl RenduEffet {
         graine: f32,
     ) -> Result<RenduEffet, EchecEffet> {
         let debut = Instant::now();
-        let effet = plan.effet;
-        let ctx = format!("Effet GPU #{id} « {} » ({sens:?})", effet.nom());
+        let nom = plan.source.nom();
+        let ctx = format!("Effet GPU #{id} « {nom} » ({sens:?})");
         let c = ctx.as_str();
         let d3d = &gpu.d3d;
 
-        let (base, ps, compile) = pipeline(d3d, effet)?;
+        let (base, ps, compile) = pipeline(d3d, &plan.source)?;
         let detaille = compile.is_some();
 
         let (largeur, hauteur) = trame.taille;
@@ -674,7 +765,7 @@ impl RenduEffet {
         let vue_image = sortie(c, "CreateShaderResourceView", vue_image).map_err(ponctuel)?;
 
         // --- Constantes (dynamiques : progression à chaque image).
-        let valeurs = ConstantesEffet {
+        let base_constantes = ConstantesEffet {
             taille_cible: [lc as f32, hc as f32],
             taille_image: [largeur as f32, hauteur as f32],
             marge: [marge as f32, marge as f32],
@@ -692,8 +783,16 @@ impl RenduEffet {
             opacite: 1.0,
             reserve: 0.0,
         };
+        let mut valeurs = ConstantesPerso::depuis_base(base_constantes);
+        let taille_constantes = match &plan.uniformes {
+            Some(u) => {
+                valeurs.appliquer_uniformes(&u.evaluer(0.0));
+                TAILLE_CONSTANTES_PERSO
+            }
+            None => TAILLE_CONSTANTES_INTEGRE,
+        };
         let desc_cb = D3D11_BUFFER_DESC {
-            ByteWidth: std::mem::size_of::<ConstantesEffet>() as u32,
+            ByteWidth: taille_constantes,
             Usage: D3D11_USAGE_DYNAMIC,
             BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32,
             CPUAccessFlags: D3D11_CPU_ACCESS_WRITE.0 as u32,
@@ -809,7 +908,7 @@ impl RenduEffet {
             true,
             "premier rendu + Present",
             debut,
-            rendu.dessiner(&valeurs),
+            rendu.dessiner(&valeurs, taille_constantes),
         );
         if let Err(e) = resultat_premier {
             delier_sous_verrou(&gpu.contexte, mt.as_ref());
@@ -863,7 +962,7 @@ impl RenduEffet {
             debut.elapsed().as_millis(),
             texte_bornes(&b),
             plan.duree * 1000.0,
-            valeurs.graine,
+            valeurs.base.graine,
             if detaille {
                 ", shader compilé pour l'occasion"
             } else {
@@ -873,7 +972,7 @@ impl RenduEffet {
 
         Ok(RenduEffet {
             id,
-            effet,
+            nom,
             fenetre,
             contexte: gpu.contexte.clone(),
             multithread: mt,
@@ -886,6 +985,8 @@ impl RenduEffet {
             vue_cible,
             taille_cible: (lc, hc),
             valeurs,
+            taille_constantes,
+            uniformes: plan.uniformes.clone(),
             progression: plan.progression.clone(),
             duree: plan.duree,
             debut: Instant::now(),
@@ -928,11 +1029,16 @@ impl RenduEffet {
         } else {
             self.progression.valeur_a(t)
         };
-        self.valeurs.progression = if p.is_finite() {
+        self.valeurs.base.progression = if p.is_finite() {
             p.clamp(0.0, 1.0)
         } else {
             1.0
         };
+        // Effet perso : uniformes de la chronologie (sinon rien ne change).
+        if let Some(u) = &self.uniformes {
+            let v = u.evaluer(if derniere { u.duree } else { t });
+            self.valeurs.appliquer_uniformes(&v);
+        }
         let rendu = Rendu {
             contexte: &self.contexte,
             multithread: self.multithread.as_ref(),
@@ -944,7 +1050,7 @@ impl RenduEffet {
             swapchain: &self.swapchain,
             taille_cible: self.taille_cible,
         };
-        match rendu.dessiner(&self.valeurs) {
+        match rendu.dessiner(&self.valeurs, self.taille_constantes) {
             Ok(()) => {
                 self.echecs_consecutifs = 0;
                 self.rendus = self.rendus.saturating_add(1);
@@ -960,8 +1066,7 @@ impl RenduEffet {
                 if super::jelly::hresult_peripherique_perdu(code) {
                     logging::avertir(&format!(
                         "Effet GPU #{} « {} » : périphérique perdu au rendu (HRESULT {code:#010x}).",
-                        self.id,
-                        self.effet.nom()
+                        self.id, self.nom
                     ));
                     return Err(EchecEffet::PeripheriquePerdu(ErreurAnimation::Win32(e)));
                 }
@@ -970,7 +1075,7 @@ impl RenduEffet {
                     "Effet GPU #{} « {} » : échec du rendu (HRESULT {code:#010x} : {}), échec \
                      consécutif {}/{MAX_ECHECS_CONSECUTIFS}.",
                     self.id,
-                    self.effet.nom(),
+                    self.nom,
                     e.message(),
                     self.echecs_consecutifs
                 ));
@@ -1025,11 +1130,15 @@ struct Rendu<'a> {
 }
 
 impl Rendu<'_> {
-    /// Écrit les constantes, efface (transparent), dessine le triangle
-    /// plein écran et présente. Tout l'état est reposé à chaque fois (le
+    /// Écrit les constantes (les `taille` premiers octets de `valeurs` : 48
+    /// pour un effet intégré, soit exactement `ConstantesEffet`, 112 pour
+    /// un effet perso), efface (transparent), dessine le triangle plein
+    /// écran et présente. Tout l'état est reposé à chaque fois (le
     /// contexte immédiat est partagé avec le Jelly et la capture), sous la
     /// section critique du périphérique.
-    unsafe fn dessiner(&self, valeurs: &ConstantesEffet) -> windows::core::Result<()> {
+    unsafe fn dessiner(&self, valeurs: &ConstantesPerso, taille: u32) -> windows::core::Result<()> {
+        // Jamais plus que la structure (ni que le tampon, créé à `taille`).
+        let taille = (taille as usize).min(std::mem::size_of::<ConstantesPerso>());
         let _verrou = VerrouD3d::prendre(self.multithread);
         let ctx = self.contexte;
         let mut map = D3D11_MAPPED_SUBRESOURCE::default();
@@ -1047,10 +1156,12 @@ impl Rendu<'_> {
                 "Map du tampon de constantes sans pointeur",
             ));
         }
+        // SAFETY : `valeurs` est une structure `repr(C)` d'au moins `taille`
+        // octets ; le tampon mappé a été créé avec `ByteWidth` = `taille`.
         std::ptr::copy_nonoverlapping(
-            valeurs as *const ConstantesEffet as *const u8,
+            valeurs as *const ConstantesPerso as *const u8,
             map.pData as *mut u8,
-            std::mem::size_of::<ConstantesEffet>(),
+            taille,
         );
         ctx.Unmap(self.constantes, 0);
 

@@ -1,0 +1,26 @@
+# Effet « Rebond » : sans shader (composition seule).
+# La fenêtre grossit légèrement puis se réduit à rien ; l'opacité tombe
+# dans la seconde moitié. La chronologie décrit la FERMETURE (t = 0 :
+# fenêtre intacte) ; l'ouverture la joue à l'envers.
+format = 1
+id = "rebond"
+nom = "Rebond"
+auteur = "RustPiz"
+version = "1.0.0"
+licence = "CC0-1.0"
+description = "La fenêtre gonfle légèrement puis se réduit à rien."
+duree_ms = 420
+
+[pistes.echelle]
+images = [
+  { t = 0, v = 1 },
+  { t = 0.25, v = 1.06, interp = "sortie" },
+  { t = 1, v = 0, interp = "entree" },
+]
+
+[pistes.opacite]
+images = [
+  { t = 0, v = 1 },
+  { t = 0.45, v = 1 },
+  { t = 1, v = 0 },
+]

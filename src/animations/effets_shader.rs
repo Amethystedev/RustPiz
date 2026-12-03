@@ -21,6 +21,7 @@ use super::hlsl_effets::{
     CORPS_ROUE_PIXELS, CORPS_TELEVISION_PARASITEE, CORPS_VERRE_BRISE, EPILOGUE_HLSL,
     PRELUDE_HLSL,
 };
+use super::perso::ValeursUniformes;
 use super::plan::Taille;
 
 /// Marge (pixels) ajoutée autour de la fenêtre pour un effet qui déborde.
@@ -266,6 +267,75 @@ pub struct ConstantesEffet {
 const _: () = assert!(std::mem::size_of::<ConstantesEffet>() == 48);
 const _: () = assert!(std::mem::size_of::<ConstantesEffet>().is_multiple_of(16));
 
+/// Identité du pixel shader d'un effet (clé du cache des shaders compilés,
+/// des échecs mémorisés et des notifications, v0.9.0) : effet intégré, ou
+/// effet perso désigné par le SHA-256 de son fichier `.rpfx` (deux versions
+/// d'un même effet ont donc deux clés distinctes).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CleShader {
+    Integre(EffetAnimation),
+    Perso([u8; 32]),
+}
+
+/// Tampon de constantes des effets PERSO (`CBUFFER_PERSO_HLSL` de
+/// `rustpiz_rpfx::hlsl`, même ordre ; 112 octets). Les 48 premiers octets sont
+/// EXACTEMENT [`ConstantesEffet`] : un effet intégré ne transmet que ces 48
+/// octets (tampon de 48 octets, comme avant la v0.9.0).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ConstantesPerso {
+    pub base: ConstantesEffet,
+    /// Décalage de la chronologie (px), offset 48.
+    pub decalage: [f32; 2],
+    /// Échelle de la chronologie, offset 56.
+    pub echelle: [f32; 2],
+    /// Centre des transformations (px de l'image), offset 64.
+    pub centre: [f32; 2],
+    /// Radians, positif = sens horaire, offset 72.
+    pub rotation: f32,
+    /// Temps normalisé de FERMETURE, offset 76.
+    pub t: f32,
+    /// Paramètres libres p0..p7 (offsets 80 et 96).
+    pub p: [f32; 8],
+}
+
+const _: () = assert!(std::mem::size_of::<ConstantesPerso>() == 112);
+const _: () = assert!(std::mem::size_of::<ConstantesPerso>().is_multiple_of(16));
+
+/// Taille (octets) du tampon de constantes d'un effet intégré.
+pub const TAILLE_CONSTANTES_INTEGRE: u32 = std::mem::size_of::<ConstantesEffet>() as u32;
+/// Taille (octets) du tampon de constantes d'un effet perso.
+pub const TAILLE_CONSTANTES_PERSO: u32 = std::mem::size_of::<ConstantesPerso>() as u32;
+
+impl ConstantesPerso {
+    /// Constantes de base, extension neutre (décalage 0, échelle 1,
+    /// rotation 0, paramètres libres à 0).
+    pub fn depuis_base(base: ConstantesEffet) -> ConstantesPerso {
+        ConstantesPerso {
+            base,
+            decalage: [0.0; 2],
+            echelle: [1.0; 2],
+            centre: [0.0; 2],
+            rotation: 0.0,
+            t: 0.0,
+            p: [0.0; 8],
+        }
+    }
+
+    /// Recopie les uniformes évalués d'une chronologie perso (valeurs non
+    /// finies remplacées par leur neutre ; opacité bornée à [0, 1]).
+    pub fn appliquer_uniformes(&mut self, v: &ValeursUniformes) {
+        let fini = |x: f32, neutre: f32| if x.is_finite() { x } else { neutre };
+        self.decalage = [fini(v.decalage[0], 0.0), fini(v.decalage[1], 0.0)];
+        self.echelle = [fini(v.echelle[0], 1.0), fini(v.echelle[1], 1.0)];
+        self.centre = [fini(v.centre[0], 0.0), fini(v.centre[1], 0.0)];
+        self.rotation = fini(v.rotation, 0.0);
+        self.t = fini(v.t, 0.0).clamp(0.0, 1.0);
+        self.p = std::array::from_fn(|k| v.p.get(k).map(|&x| fini(x, 0.0)).unwrap_or(0.0));
+        self.base.opacite = fini(v.opacite, 1.0).clamp(0.0, 1.0);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -297,6 +367,105 @@ mod tests {
     fn constantes_48_octets() {
         assert_eq!(std::mem::size_of::<ConstantesEffet>(), 48);
         assert_eq!(std::mem::align_of::<ConstantesEffet>(), 4);
+    }
+
+    #[test]
+    fn constantes_perso_112_octets_offsets() {
+        use std::mem::{offset_of, size_of};
+        assert_eq!(size_of::<ConstantesPerso>(), 112);
+        assert_eq!(offset_of!(ConstantesPerso, base), 0);
+        assert_eq!(offset_of!(ConstantesPerso, decalage), 48);
+        assert_eq!(offset_of!(ConstantesPerso, echelle), 56);
+        assert_eq!(offset_of!(ConstantesPerso, centre), 64);
+        assert_eq!(offset_of!(ConstantesPerso, rotation), 72);
+        assert_eq!(offset_of!(ConstantesPerso, t), 76);
+        assert_eq!(offset_of!(ConstantesPerso, p), 80);
+        // p4..p7 = tl_p1 (offset 96).
+        assert_eq!(offset_of!(ConstantesPerso, p) + 4 * size_of::<f32>(), 96);
+        assert_eq!(TAILLE_CONSTANTES_INTEGRE, 48);
+        assert_eq!(TAILLE_CONSTANTES_PERSO, 112);
+        // Les 48 premiers octets = ConstantesEffet, champ pour champ.
+        assert_eq!(offset_of!(ConstantesEffet, progression), 24);
+        assert_eq!(offset_of!(ConstantesEffet, opacite), 40);
+    }
+
+    #[test]
+    fn constantes_perso_dans_l_ordre_du_hlsl() {
+        let hlsl = crate::animations::perso::CBUFFER_PERSO_HLSL;
+        let ordre = [
+            "float2 taille_cible;",
+            "float2 taille_image;",
+            "float2 marge;",
+            "float progression;",
+            "float graine;",
+            "float rayon;",
+            "float sens;",
+            "float opacite;",
+            "float reserve;",
+            "float2 tl_decalage;",
+            "float2 tl_echelle;",
+            "float2 tl_centre;",
+            "float tl_rotation;",
+            "float tl_t;",
+            "float4 tl_p0;",
+            "float4 tl_p1;",
+        ];
+        let mut depuis = 0;
+        for champ in ordre {
+            let pos = hlsl[depuis..]
+                .find(champ)
+                .unwrap_or_else(|| panic!("{champ} absent ou hors d'ordre"));
+            depuis += pos + champ.len();
+        }
+    }
+
+    #[test]
+    fn uniformes_recopies_et_bornes() {
+        let base = ConstantesEffet {
+            taille_cible: [1.0, 2.0],
+            taille_image: [3.0, 4.0],
+            marge: [0.0, 0.0],
+            progression: 0.5,
+            graine: 0.25,
+            rayon: 8.0,
+            sens: 0.0,
+            opacite: 1.0,
+            reserve: 0.0,
+        };
+        let mut c = ConstantesPerso::depuis_base(base);
+        assert_eq!(c.echelle, [1.0, 1.0]);
+        assert_eq!(c.p, [0.0; 8]);
+        let v = ValeursUniformes {
+            decalage: [5.0, f32::NAN],
+            echelle: [2.0, 0.5],
+            centre: [10.0, 20.0],
+            rotation: 0.3,
+            t: 0.4,
+            opacite: 1.7,
+            p: [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, f32::INFINITY],
+        };
+        c.appliquer_uniformes(&v);
+        assert_eq!(c.decalage, [5.0, 0.0]);
+        assert_eq!(c.echelle, [2.0, 0.5]);
+        assert_eq!(c.centre, [10.0, 20.0]);
+        assert!((c.rotation - 0.3).abs() < 1e-7 && (c.t - 0.4).abs() < 1e-7);
+        assert_eq!(c.p, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 0.0]);
+        assert_eq!(c.base.opacite, 1.0);
+        // La base n'est modifiée que pour l'opacité.
+        assert_eq!(c.base.progression, 0.5);
+        assert_eq!(c.base.taille_image, [3.0, 4.0]);
+    }
+
+    #[test]
+    fn cles_shader_distinctes() {
+        use std::collections::HashSet;
+        let mut cles = HashSet::new();
+        for e in EffetAnimation::TOUS {
+            assert!(cles.insert(CleShader::Integre(e)));
+        }
+        assert!(cles.insert(CleShader::Perso([1; 32])));
+        assert!(cles.insert(CleShader::Perso([2; 32])));
+        assert!(!cles.insert(CleShader::Perso([1; 32])));
     }
 
     #[test]

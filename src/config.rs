@@ -12,6 +12,7 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use crate::accent::{self, Favoris, FavorisLus, ValeurAccent};
+use crate::animations::perso::IdPerso;
 use crate::animations::EffetAnimation;
 use crate::apparence::{Couleur, ModeCouleur};
 use crate::explorer;
@@ -202,11 +203,19 @@ impl Config {
             self.opacite_defaut = 80;
         }
         if EffetAnimation::depuis_nom(&self.effet_fenetre).is_none() {
-            logging::avertir(&format!(
-                "effet_fenetre=\"{}\" inconnu, valeur \"aucun\" utilisée.",
-                self.effet_fenetre
-            ));
-            self.effet_fenetre = "aucun".to_string();
+            match IdPerso::depuis_nom_config(&self.effet_fenetre) {
+                // Effet perso (installé ou non : un effet introuvable est
+                // remplacé par « Fondu » à l'exécution, sans réécrire le
+                // fichier). Nom normalisé en minuscules.
+                Some(id) => self.effet_fenetre = id.nom_config(),
+                None => {
+                    logging::avertir(&format!(
+                        "effet_fenetre=\"{}\" inconnu, valeur \"aucun\" utilisée.",
+                        self.effet_fenetre
+                    ));
+                    self.effet_fenetre = "aucun".to_string();
+                }
+            }
         }
         if self.jelly_puissance > 100 {
             logging::avertir(&format!(
@@ -275,6 +284,7 @@ transparence_explorateur = true
 # Animation d'ouverture / fermeture des fenêtres (rendue par le GPU).
 # Effets : "aucun", "fondu", "zoom", "glissement", "retrecissement", "television", "flou",
 # et effets à shader (GPU) : "pixellisation", "balayage_pixels", "glitch".
+# effet_fenetre = "perso:<id>" : effet importé (format : docs/format-rpfx.md du dépôt GitHub)
 effet_fenetre = "zoom"
 effet_ouverture = false
 effet_fermeture = false
@@ -1347,6 +1357,34 @@ mod tests {
         let mut c = Config { effet_fenetre: "n'importe quoi".to_string(), ..Config::default() };
         c.valider();
         assert_eq!(c.effet_fenetre, "aucun");
+    }
+
+    #[test]
+    fn effet_perso_conserve_et_normalise() {
+        let mut c = Config { effet_fenetre: " Perso:Rebond ".to_string(), ..Config::default() };
+        c.valider();
+        assert_eq!(c.effet_fenetre, "perso:rebond");
+        // Effet perso valide mais non installé : conservé (repli Fondu à
+        // l'exécution, fichier non réécrit).
+        let mut c = Config { effet_fenetre: "perso:absent-2".to_string(), ..Config::default() };
+        c.valider();
+        assert_eq!(c.effet_fenetre, "perso:absent-2");
+        for invalide in ["perso:", "perso:A B", "perso:con", "perso:../x", "perso:1abc"] {
+            let mut c = Config { effet_fenetre: invalide.to_string(), ..Config::default() };
+            c.valider();
+            assert_eq!(c.effet_fenetre, "aucun", "{invalide}");
+        }
+        // Les effets intégrés restent inchangés.
+        let mut c = Config { effet_fenetre: "Glitch".to_string(), ..Config::default() };
+        c.valider();
+        assert_eq!(c.effet_fenetre, "Glitch");
+    }
+
+    #[test]
+    fn toml_defaut_mentionne_effets_perso() {
+        assert!(TOML_DEFAUT.contains("# effet_fenetre = \"perso:<id>\""));
+        let c: Config = toml::from_str(TOML_DEFAUT).expect("TOML_DEFAUT doit se parser");
+        assert_eq!(c.effet_fenetre, "zoom");
     }
 
     #[test]

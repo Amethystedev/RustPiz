@@ -1,0 +1,14 @@
+[package]
+name = "rustpiz-rpfx"
+description = "Format des effets perso RustPiz (.rpfx) : lecture, validation, édition et écriture (bibliothèque pure, sans Win32)"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-only"
+
+[dependencies]
+# Décompression / compression Deflate des paquets (sans dépendance C ; seule
+# l'allocation est activée). Mêmes version et options que le paquet racine
+# en v0.9.0.
+miniz_oxide.workspace = true
+serde.workspace = true
+toml.workspace = true

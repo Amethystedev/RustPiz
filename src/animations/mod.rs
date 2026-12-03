@@ -116,6 +116,7 @@ mod attente;
 mod cadence;
 mod capture;
 mod catalogue;
+mod choix;
 mod courbes;
 mod d3d_commun;
 mod deformation;
@@ -131,6 +132,7 @@ mod jelly;
 mod maillage_gpu;
 mod masquage;
 mod metronome;
+pub(crate) mod perso;
 mod plan;
 mod politique;
 mod precoce;
@@ -163,10 +165,12 @@ use evenements::{Crochets, Evenement};
 use gpu::ContexteGpu;
 use attente::{Action, Attente, ContenuImage, ModeAttente, Observation, RaisonAbandon, RaisonChoix};
 pub use catalogue::Moteur;
+use choix::ChoixEffet;
 use effet_gpu::{EchecEffet, EtatRendu};
+pub(crate) use effets_shader::CleShader;
 use masquage::{ResultatMasquage, ALPHA_OUVERTURE};
 use metronome::Metronome;
-use plan::{Plan, Sens, Taille};
+use plan::{Plan, Sens, SourceShader, Taille};
 use politique::{Disparition, Lru, MemoireBornee};
 use precoce::{Adaptation, Mode, RaisonBascule};
 use surimpression::AnimationActive;
@@ -258,9 +262,14 @@ const _: () = assert!(MINUTEUR_BATTEMENT_SECOURS < NB_GENRES);
 const PERIODE_BATTEMENT_SECOURS_MS: u32 = 15;
 
 /// Réglages courants des animations.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct Reglages {
-    effet: EffetAnimation,
+    /// Nom demandé par la configuration (`effet_fenetre`), conservé pour
+    /// résoudre de nouveau l'effet quand les effets perso changent.
+    effet_demande: String,
+    /// Effet résolu (intégré, ou perso ; repli « Fondu » si l'effet perso
+    /// demandé est introuvable).
+    effet: ChoixEffet,
     ouverture: bool,
     fermeture: bool,
     /// Clé cachée `desactiver_transition_dwm` (v0.4.7).
@@ -269,10 +278,10 @@ struct Reglages {
 
 impl Reglages {
     fn fermeture_active(&self) -> bool {
-        self.fermeture && self.effet != EffetAnimation::Aucun
+        self.fermeture && !self.effet.est_aucun()
     }
     fn ouverture_active(&self) -> bool {
-        self.ouverture && self.effet != EffetAnimation::Aucun
+        self.ouverture && !self.effet.est_aucun()
     }
 }
 
@@ -364,10 +373,10 @@ struct EtatAnimations {
     generation_battement: u32,
     /// Effets à shader dont l'indisponibilité a déjà été notifiée (une
     /// notification par effet et par session).
-    effets_notifies: Vec<EffetAnimation>,
+    effets_notifies: Vec<CleShader>,
     /// Effets dont le repli « Fondu » (effet indisponible) a déjà été
     /// journalisé (une ligne par effet et par session).
-    replis_journalises: Vec<EffetAnimation>,
+    replis_journalises: Vec<CleShader>,
 }
 
 impl EtatAnimations {
@@ -533,10 +542,21 @@ fn avec<R>(f: impl FnOnce(&mut EtatAnimations) -> R) -> Option<R> {
     })
 }
 
+/// Résout le nom d'effet de la configuration (effet perso introuvable :
+/// repli « Fondu », journalisé ; nom inconnu : `Aucun`).
+fn resoudre_effet(nom: &str) -> ChoixEffet {
+    let r = choix::resoudre(nom, &perso::trouver);
+    if let Some(a) = r.avertissement {
+        logging::avertir(&format!("Animations : {a}."));
+    }
+    r.choix
+}
+
 /// Extrait les réglages d'une configuration (effet invalide -> `Aucun`).
 fn reglages_depuis(config: &Config) -> Reglages {
     Reglages {
-        effet: EffetAnimation::depuis_nom(&config.effet_fenetre).unwrap_or(EffetAnimation::Aucun),
+        effet_demande: config.effet_fenetre.clone(),
+        effet: resoudre_effet(&config.effet_fenetre),
         ouverture: config.effet_ouverture,
         fermeture: config.effet_fermeture,
         sans_transition_dwm: config.desactiver_transition_dwm,
@@ -554,8 +574,10 @@ fn ecrire(reglages: Reglages) {
     });
 }
 
-/// Initialise le module depuis la configuration chargée.
+/// Initialise le module depuis la configuration chargée (le registre des
+/// effets perso est chargé d'abord : `effet_fenetre` peut en désigner un).
 pub fn initialiser(config: &Config) {
+    perso::recharger_registre();
     ecrire(reglages_depuis(config));
     reevaluer("initialisation");
     jelly::appliquer_config(config, "initialisation");
@@ -566,6 +588,25 @@ pub fn appliquer_config(config: &Config) {
     ecrire(reglages_depuis(config));
     reevaluer("configuration rechargée");
     jelly::appliquer_config(config, "configuration rechargée");
+}
+
+/// Résout de nouveau l'effet demandé (`effet_demande`, sans relire la
+/// configuration : un « Tester » en cours est préservé) après un changement
+/// des effets perso installés (import, suppression, rechargement).
+pub(crate) fn reresoudre_effet() {
+    let Some(demande) = avec(|s| s.reglages.effet_demande.clone()) else {
+        return;
+    };
+    let effet = resoudre_effet(&demande);
+    logging::info(&format!(
+        "Animations : effet « {} » ({}) après rechargement des effets perso.",
+        effet.nom(),
+        effet.nom_config()
+    ));
+    if avec(|s| s.reglages.effet = effet).is_none() {
+        return;
+    }
+    reevaluer("effets perso rechargés");
 }
 
 /// Animation d'ouverture activée ?
@@ -599,6 +640,7 @@ pub fn rearmer(effet_choisi: bool, ouverture: bool, jelly: bool) {
                 effet_gpu::oublier_echec(e);
             }
         }
+        effet_gpu::oublier_echecs_perso();
     }
     if ouverture {
         avec(|s| {
@@ -630,6 +672,15 @@ pub fn indisponibilite() -> Option<String> {
         },
         Err(_) => None,
     })
+}
+
+/// Vrai si un effet perso peut être rendu : sans shader (`None`), toujours ;
+/// avec shader, s'il n'est pas connu indisponible (échec mémorisé).
+pub(crate) fn effet_perso_disponible(cle: Option<CleShader>) -> bool {
+    match cle {
+        None => true,
+        Some(c) => !effet_gpu::est_indisponible_cle(c),
+    }
 }
 
 /// Vrai si l'effet peut être rendu (le flou exige `IDCompositionDevice3` ;
@@ -891,7 +942,7 @@ unsafe fn creer_controle() -> windows::core::Result<HWND> {
 fn reevaluer(contexte: &str) {
     reprendre_crochets_en_suspens();
     let Some((r, gpu_a_creer)) =
-        avec(|s| (s.reglages, matches!(s.gpu, Disponibilite::NonInitialise)))
+        avec(|s| (s.reglages.clone(), matches!(s.gpu, Disponibilite::NonInitialise)))
     else {
         return;
     };
@@ -978,8 +1029,10 @@ fn reevaluer(contexte: &str) {
     }
     // Effet à shader choisi : compilation synchrone maintenant plutôt qu'à
     // la première animation (la fenêtre attendrait la compilation).
-    if actif && r.effet.moteur() == Moteur::Shader {
-        prechauffer_effet(r.effet);
+    if actif {
+        if let Some(source) = r.effet.source_shader() {
+            prechauffer_effet(&source);
+        }
     }
     journaliser_etat(contexte);
 }
@@ -1538,7 +1591,7 @@ struct Instantane {
 
 fn instantane() -> Option<Instantane> {
     avec(|s| Instantane {
-        reglages: s.reglages,
+        reglages: s.reglages.clone(),
         gpu: match &s.gpu {
             Disponibilite::Prete(g) => Some(g.clone()),
             _ => None,
@@ -2120,7 +2173,7 @@ fn lancer_fermeture(h: isize, session: SessionCapture) {
         largeur: trame.taille.0,
         hauteur: trame.taille.1,
     };
-    let Some(plan) = plan::construire_plan(i.reglages.effet, Sens::Fermeture, taille) else {
+    let Some(plan) = plan::construire_plan_choix(&i.reglages.effet, Sens::Fermeture, taille) else {
         logging::info(&format!(
             "Fermeture de {h:#x} non animée : plan impossible (effet {}, {}x{}).",
             i.reglages.effet.nom_config(),
@@ -2199,27 +2252,27 @@ fn lancer_avec_repli(
         }
         Plan::Shader(p) => p,
     };
-    let effet = plan_shader.effet;
-    if effet_gpu::est_indisponible(effet) {
+    let cle = plan_shader.source.cle();
+    let nom = plan_shader.source.nom();
+    if effet_gpu::est_indisponible_cle(cle) {
         // Une seule ligne par effet et par session (sinon une par animation).
         let premiere = avec(|s| {
-            if s.replis_journalises.contains(&effet) {
+            if s.replis_journalises.contains(&cle) {
                 false
             } else {
-                s.replis_journalises.push(effet);
+                s.replis_journalises.push(cle);
                 true
             }
         })
         .unwrap_or(false);
         if premiere {
             logging::info(&format!(
-                "{quoi} #{id} de {cible:#x} : repli Fondu : effet « {} » indisponible (échec \
+                "{quoi} #{id} de {cible:#x} : repli Fondu : effet « {nom} » indisponible (échec \
                  mémorisé, voir plus haut dans le journal ; ligne unique pour cet effet dans la \
-                 session).",
-                effet.nom()
+                 session)."
             ));
         }
-        notifier_indisponible(effet);
+        notifier_indisponible(cle, &nom);
     } else {
         let graine = effets_shader::graine(id, cible);
         let resultat = unsafe {
@@ -2229,22 +2282,22 @@ fn lancer_avec_repli(
             Ok(anim) => return Ok((anim, plan_shader.duree)),
             Err(EchecEffet::PeripheriquePerdu(e)) => {
                 logging::avertir(&format!(
-                    "{quoi} #{id} de {cible:#x} : effet « {} » — périphérique graphique perdu ({e}).",
-                    effet.nom()
+                    "{quoi} #{id} de {cible:#x} : effet « {nom} » — périphérique graphique perdu ({e})."
                 ));
                 return Err(e);
             }
             Err(e @ EchecEffet::Indisponible { .. }) => {
                 logging::avertir(&format!(
-                    "{quoi} #{id} de {cible:#x} : {e} — repli sur « Fondu » pour cette animation."
+                    "{quoi} #{id} de {cible:#x} : {} — repli sur « Fondu » pour cette animation.",
+                    perso::texte_journal(&e.to_string())
                 ));
-                notifier_indisponible(effet);
+                notifier_indisponible(e.cle_indisponible().unwrap_or(cle), &nom);
             }
             Err(e @ EchecEffet::Ponctuel { .. }) => {
                 logging::avertir(&format!(
-                    "{quoi} #{id} de {cible:#x} : effet « {} », {e} — repli sur « Fondu » pour \
+                    "{quoi} #{id} de {cible:#x} : effet « {nom} », {} — repli sur « Fondu » pour \
                      cette animation.",
-                    effet.nom()
+                    perso::texte_journal(&e.to_string())
                 ));
             }
         }
@@ -2261,21 +2314,20 @@ fn lancer_avec_repli(
 
 /// Notifie (une fois par effet et par session) qu'un effet à shader est
 /// indisponible. La notification est affichée HORS emprunt de l'état.
-fn notifier_indisponible(effet: EffetAnimation) {
+fn notifier_indisponible(cle: CleShader, nom: &str) {
     let nouveau = avec(|s| {
-        if s.effets_notifies.contains(&effet) {
+        if s.effets_notifies.contains(&cle) {
             false
         } else {
-            s.effets_notifies.push(effet);
+            s.effets_notifies.push(cle);
             true
         }
     })
     .unwrap_or(false);
     if nouveau {
         tray::notifier(&format!(
-            "L'effet « {} » est indisponible (shader non compilé) : repli sur « Fondu ». Voir \
-             journal.",
-            effet.nom()
+            "L'effet « {nom} » est indisponible (shader non compilé) : repli sur « Fondu ». Voir \
+             journal."
         ));
     }
 }
@@ -2283,40 +2335,41 @@ fn notifier_indisponible(effet: EffetAnimation) {
 /// Compile tout de suite (de façon synchrone) le shader de l'effet choisi,
 /// pour que la première animation ne paie pas la compilation. Échec :
 /// effet marqué indisponible (par `effet_gpu`) et notification unique.
-fn prechauffer_effet(effet: EffetAnimation) {
+fn prechauffer_effet(source: &SourceShader) {
     let Some(Some(gpu)) = avec(|s| match &s.gpu {
         Disponibilite::Prete(g) => Some(g.clone()),
         _ => None,
     }) else {
         return;
     };
-    if effet_gpu::est_pret(&gpu.d3d, effet) {
+    let cle = source.cle();
+    let nom = source.nom();
+    if effet_gpu::est_pret(&gpu.d3d, cle) {
         return;
     }
-    if effet_gpu::est_indisponible(effet) {
+    if effet_gpu::est_indisponible_cle(cle) {
         logging::info(&format!(
-            "Effet GPU « {} » : indisponible (échec mémorisé) — les animations utiliseront « Fondu ».",
-            effet.nom()
+            "Effet GPU « {nom} » : indisponible (échec mémorisé) — les animations utiliseront « Fondu »."
         ));
-        notifier_indisponible(effet);
+        notifier_indisponible(cle, &nom);
         return;
     }
-    match effet_gpu::prechauffer(&gpu, effet) {
+    match effet_gpu::prechauffer(&gpu, source) {
         Ok(d) => logging::info(&format!(
-            "Effet GPU « {} » : shader préchauffé (compilation synchrone) en {:.1} ms.",
-            effet.nom(),
+            "Effet GPU « {nom} » : shader préchauffé (compilation synchrone) en {:.1} ms.",
             d.as_secs_f64() * 1000.0
         )),
         Err(e @ EchecEffet::Indisponible { .. }) => {
             logging::avertir(&format!(
-                "Effet GPU : préchauffage impossible — {e} ; les animations utiliseront « Fondu »."
+                "Effet GPU : préchauffage impossible — {} ; les animations utiliseront « Fondu ».",
+                perso::texte_journal(&e.to_string())
             ));
-            notifier_indisponible(effet);
+            notifier_indisponible(e.cle_indisponible().unwrap_or(cle), &nom);
         }
         Err(e @ EchecEffet::Ponctuel { .. }) => logging::avertir(&format!(
-            "Effet GPU « {} » : préchauffage non terminé ({e}) — nouvel essai à la première \
+            "Effet GPU « {nom} » : préchauffage non terminé ({}) — nouvel essai à la première \
              animation.",
-            effet.nom()
+            perso::texte_journal(&e.to_string())
         )),
         Err(EchecEffet::PeripheriquePerdu(e)) => {
             drop(gpu);
@@ -3156,7 +3209,7 @@ fn lancer_ouverture(
         largeur: trame.taille.0,
         hauteur: trame.taille.1,
     };
-    let Some(plan) = plan::construire_plan(i.reglages.effet, Sens::Ouverture, taille) else {
+    let Some(plan) = plan::construire_plan_choix(&i.reglages.effet, Sens::Ouverture, taille) else {
         logging::info(&format!(
             "Ouverture #{id} de {cible:#x} abandonnée : plan impossible ({}x{}).",
             taille.largeur, taille.hauteur

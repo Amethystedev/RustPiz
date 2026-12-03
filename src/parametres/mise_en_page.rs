@@ -100,6 +100,14 @@ pub const TEXTE_LBL_ACCENT: &str = "Couleur d'accentuation";
 pub const TEXTE_LBL_FAVORIS: &str = "Favoris";
 /// Boutons du sélecteur, dans l'ordre de `ids::BOUTONS_ACCENT`.
 pub const TEXTES_BOUTONS_ACCENT: [&str; 3] = ["Ajouter aux favoris", "Retirer des favoris", "Réinitialiser"];
+/// Boutons des effets perso (v0.9.0), dans l'ordre de `ids::BOUTONS_EFFETS`.
+pub const TEXTES_BOUTONS_EFFETS: [&str; 2] = ["Importer un effet…", "Supprimer l'effet sélectionné"];
+/// Note des effets perso (format, glisser-déposer). La documentation du
+/// format n'est pas livrée avec l'exécutable : la note renvoie au dépôt
+/// GitHub (dossier docs), sans chemin local.
+pub const TEXTE_NOTE_EFFETS_PERSO: &str =
+    "Effets perso : fichiers .rpfx (format décrit dans le dossier docs du dépôt GitHub de \
+     RustPiz). Vous pouvez aussi glisser un fichier .rpfx sur cette fenêtre.";
 /// Note de « Lancer au démarrage » (texte demandé, v0.7.2).
 pub const TEXTE_NOTE_LANCER: &str =
     "Si cette case est cochée, RustPiz démarrera automatiquement au démarrage de Windows. Sinon, \
@@ -444,10 +452,19 @@ impl Page<'_> {
         self.pousser(ID_FAVORIS, Genre::Favoris, "", grille);
         self.y = roue.bas.max(grille.bas);
         self.espace(10);
-        // Boutons : largeur du texte + marges, à la ligne si nécessaire.
+        let boutons: Vec<(i32, &str)> = BOUTONS_ACCENT.iter().copied().zip(TEXTES_BOUTONS_ACCENT).collect();
+        self.rangee_boutons(&boutons);
+    }
+
+    /// Rangée de boutons secondaires alignée à gauche : largeur du texte +
+    /// marges (au moins [`LARGEUR_BOUTON_PAGE_MIN`]), renvoyés à la ligne si
+    /// la largeur manque (sélecteur de couleur, effets perso).
+    fn rangee_boutons(&mut self, boutons: &[(i32, &str)]) {
+        let z = self.zone;
+        let h = self.rangee();
         let mut x = z.gauche;
         let mut y = self.y;
-        for (id, texte) in BOUTONS_ACCENT.iter().zip(TEXTES_BOUTONS_ACCENT) {
+        for (id, texte) in boutons {
             let l = (self.m.largeur(texte) + self.e(32)).max(self.e(LARGEUR_BOUTON_PAGE_MIN)).min(z.largeur());
             if x > z.gauche && x + l > z.droite {
                 x = z.gauche;
@@ -571,6 +588,12 @@ pub fn elements(
             p.libelle(ID_LBL_EFFET, "Effet d'animation des fenêtres");
             p.espace(4);
             p.liste_large(ID_CB_EFFET);
+            // Effets perso (v0.9.0) : import / suppression, note.
+            p.espace(8);
+            let boutons: Vec<(i32, &str)> = BOUTONS_EFFETS.iter().copied().zip(TEXTES_BOUTONS_EFFETS).collect();
+            p.rangee_boutons(&boutons);
+            p.espace(6);
+            p.texte(ID_NOTE_EFFETS_PERSO, TEXTE_NOTE_EFFETS_PERSO, 2);
             p.espace(12);
             p.texte(ID_ETAT_EFFETS, ctx.etat_effets, 1);
         }
@@ -1221,6 +1244,53 @@ mod tests {
             assert_eq!(d.densite, Densite::Compacte, "{}", ec.nom);
             assert_eq!(d.defilement.is_some(), defile, "{}", ec.nom);
         }
+    }
+
+    /// Effets perso (v0.9.0) : boutons sous la liste, dans l'ordre, sans
+    /// chevauchement, sur une ligne en disposition nominale ; note puis état
+    /// en dessous ; la section n'agrandit pas la fenêtre nominale.
+    #[test]
+    fn boutons_effets_perso() {
+        for dpi in DPIS {
+            for car in [6.0f32, 7.0, 8.0] {
+                let m = Estimation { dpi, car };
+                for densite in [Densite::Normale, Densite::Compacte] {
+                    let mut mes = mesures(&m);
+                    mes.densite = densite;
+                    let d = disposer(mes, &m, &ctx(ETAT_EFFETS_LONG));
+                    let virt = d.page_virtuelle();
+                    let els = elements(Section::Effets, virt, dpi, &m, &ctx(ETAT_EFFETS_LONG), densite);
+                    let r = |id| els.iter().find(|e| e.id == id).map(|e| e.rect).expect("élément");
+                    let liste = r(ID_CB_EFFET);
+                    let boutons: Vec<Rect> = BOUTONS_EFFETS.iter().map(|id| r(*id)).collect();
+                    for (b, texte) in boutons.iter().zip(TEXTES_BOUTONS_EFFETS) {
+                        assert!(b.haut >= liste.bas, "{dpi} {car}");
+                        assert!(b.largeur() >= m.largeur(texte) + echelle(16, dpi), "{dpi} {car}");
+                        assert!(virt.englobe(b));
+                    }
+                    assert!(!boutons[0].intersecte(&boutons[1]));
+                    let note = r(ID_NOTE_EFFETS_PERSO);
+                    assert!(note.haut >= boutons.iter().map(|b| b.bas).max().unwrap_or(0));
+                    assert!(r(ID_ETAT_EFFETS).haut >= note.bas);
+                    let requise = m.hauteur(TEXTE_NOTE_EFFETS_PERSO, note.largeur() - echelle(4, dpi));
+                    assert!(note.hauteur() >= requise, "{dpi} {car}");
+                }
+            }
+        }
+        let m = Estimation { dpi: 96, car: 7.0 };
+        let d = disposition(&m, ETAT_EFFETS_LONG);
+        let els = elements(Section::Effets, d.page, 96, &m, &ctx(ETAT_EFFETS_LONG), d.densite);
+        let boutons: Vec<&Element> = els.iter().filter(|e| e.genre == Genre::Bouton).collect();
+        assert_eq!(boutons.iter().map(|e| e.id).collect::<Vec<_>>(), BOUTONS_EFFETS);
+        assert_eq!(boutons[0].rect.haut, boutons[1].rect.haut);
+        assert!(boutons[0].rect.droite < boutons[1].rect.gauche);
+        assert_eq!(boutons[0].rect.gauche, d.page.gauche);
+        let h = hauteur_section(Section::Effets, d.page, 96, &m, &ctx(ETAT_EFFETS_LONG), d.densite);
+        assert!(h <= d.page.hauteur(), "{h} > {}", d.page.hauteur());
+        assert!(TEXTE_NOTE_EFFETS_PERSO.contains("dépôt GitHub") && TEXTE_NOTE_EFFETS_PERSO.contains("dossier docs"));
+        assert!(TEXTE_NOTE_EFFETS_PERSO.contains("glisser"));
+        // Aucun chemin local trompeur (la doc n'est pas livrée avec l'exe).
+        assert!(!TEXTE_NOTE_EFFETS_PERSO.contains(".md") && !TEXTE_NOTE_EFFETS_PERSO.contains('/'));
     }
 
     /// Sélecteur de couleur (v0.8.3) : tailles fixes au DPI, alignements,

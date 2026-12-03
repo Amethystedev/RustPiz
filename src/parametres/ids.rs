@@ -40,6 +40,11 @@ pub(super) const ID_SW_FERMETURE: i32 = 3302;
 pub(super) const ID_LBL_EFFET: i32 = 3303;
 pub(super) const ID_CB_EFFET: i32 = 3304;
 pub(super) const ID_ETAT_EFFETS: i32 = 3305;
+/// Effets perso (v0.9.0) : import d'un fichier `.rpfx`, suppression de
+/// l'effet perso sélectionné, note sur le format.
+pub(super) const ID_BT_IMPORTER_EFFET: i32 = 3306;
+pub(super) const ID_BT_SUPPRIMER_EFFET: i32 = 3307;
+pub(super) const ID_NOTE_EFFETS_PERSO: i32 = 3308;
 // Page 4 : barre des tâches (v0.6.0).
 pub(super) const ID_SW_BARRE: i32 = 3401;
 pub(super) const ID_LBL_THEME: i32 = 3402;
@@ -106,7 +111,16 @@ pub(super) const PAGES: [&[i32]; 7] = [
         ID_AIDE_RACCOURCIS,
     ],
     &[ID_SW_JELLY, ID_LBL_JELLY, ID_TB_JELLY, ID_VAL_JELLY, ID_ETAT_JELLY],
-    &[ID_SW_OUVERTURE, ID_SW_FERMETURE, ID_LBL_EFFET, ID_CB_EFFET, ID_ETAT_EFFETS],
+    &[
+        ID_SW_OUVERTURE,
+        ID_SW_FERMETURE,
+        ID_LBL_EFFET,
+        ID_CB_EFFET,
+        ID_BT_IMPORTER_EFFET,
+        ID_BT_SUPPRIMER_EFFET,
+        ID_NOTE_EFFETS_PERSO,
+        ID_ETAT_EFFETS,
+    ],
     &[ID_SW_BARRE, ID_LBL_THEME, ID_CB_THEME, ID_NOTE_BARRE],
     &[
         ID_SW_MINIATURES,
@@ -188,6 +202,17 @@ pub(super) const COULEURS: [i32; 4] = [ID_ROUE_ACCENT, ID_VALEUR_ACCENT, ID_APER
 /// sur l'un d'eux le déclenche (`DM_GETDEFID`), jamais « Valider ».
 pub(super) const BOUTONS_ACCENT: [i32; 3] = [ID_BT_FAVORI_AJOUTER, ID_BT_FAVORI_RETIRER, ID_BT_ACCENT_DEFAUT];
 
+/// Boutons des effets perso (owner-draw, style secondaire, v0.9.0) :
+/// Entrée sur l'un d'eux le déclenche (`DM_GETDEFID`), jamais « Valider ».
+pub(super) const BOUTONS_EFFETS: [i32; 2] = [ID_BT_IMPORTER_EFFET, ID_BT_SUPPRIMER_EFFET];
+
+/// Vrai pour un bouton secondaire d'une page (sélecteur de couleur, effets
+/// perso) : Entrée sur ce bouton focalisé le déclenche lui-même
+/// (`DM_GETDEFID` renvoie son identifiant).
+pub(super) fn bouton_de_page(id: i32) -> bool {
+    BOUTONS_ACCENT.contains(&id) || BOUTONS_EFFETS.contains(&id)
+}
+
 /// Vrai si Entrée sur ce contrôle (ou sur un enfant de ce contrôle) ne doit
 /// déclencher AUCUN bouton par défaut (`DM_GETDEFID`) : bascules, curseurs,
 /// listes déroulantes, menu latéral, liens (un lien s'ouvre avec Entrée),
@@ -215,6 +240,7 @@ pub(super) fn focusable(id: i32) -> bool {
         || LIENS.contains(&id)
         || BOUTONS.contains(&id)
         || BOUTONS_ACCENT.contains(&id)
+        || BOUTONS_EFFETS.contains(&id)
         || (COULEURS.contains(&id) && id != ID_APERCU_ACCENT)
         || id == ID_ED_HEX
         || id == ID_MENU
@@ -285,6 +311,7 @@ mod tests {
             .chain(LIENS.iter())
             .chain(COULEURS.iter())
             .chain(BOUTONS_ACCENT.iter())
+            .chain(BOUTONS_EFFETS.iter())
             .chain(CADRES_PEINTS.iter())
         {
             assert_eq!(PAGES.iter().filter(|p| p.contains(id)).count(), 1, "{id}");
@@ -313,6 +340,24 @@ mod tests {
         assert!(LIENS_URL.iter().all(|l| LIENS.contains(l)));
         // Chemin et libellé : textes non focusables ; lien de copie focusable.
         assert!(!focusable(ID_CHEMIN_EXE) && !focusable(ID_LBL_CHEMIN) && focusable(ID_LIEN_COPIER));
+    }
+
+    /// Effets perso (v0.9.0) : boutons focusables (chacun son groupe), dans
+    /// la page des effets entre la liste et la note, note non focusable.
+    #[test]
+    fn boutons_effets_perso() {
+        let effets = PAGES[2];
+        let pos = |id| effets.iter().position(|x| *x == id).expect("dans Effets");
+        assert!(pos(ID_CB_EFFET) < pos(ID_BT_IMPORTER_EFFET));
+        assert!(pos(ID_BT_IMPORTER_EFFET) < pos(ID_BT_SUPPRIMER_EFFET));
+        assert!(pos(ID_BT_SUPPRIMER_EFFET) < pos(ID_NOTE_EFFETS_PERSO));
+        assert!(pos(ID_NOTE_EFFETS_PERSO) < pos(ID_ETAT_EFFETS));
+        for id in BOUTONS_EFFETS {
+            assert!(focusable(id) && !sans_defaut(id), "{id}");
+            assert!(debut_de_groupe(Some(ID_CB_EFFET), id), "{id}");
+        }
+        assert!(!focusable(ID_NOTE_EFFETS_PERSO) && !sans_defaut(ID_NOTE_EFFETS_PERSO));
+        assert_eq!((ID_BT_IMPORTER_EFFET, ID_BT_SUPPRIMER_EFFET, ID_NOTE_EFFETS_PERSO), (3306, 3307, 3308));
     }
 
     #[test]
@@ -385,6 +430,7 @@ mod tests {
             .chain(&CHAMPS)
             .chain(&[ID_LIEN_COPIER, ID_ROUE_ACCENT, ID_VALEUR_ACCENT, ID_ED_HEX, ID_FAVORIS])
             .chain(&BOUTONS_ACCENT)
+            .chain(&BOUTONS_EFFETS)
         {
             let g = groupes.iter().find(|g| g.contains(id)).expect("groupe");
             assert_eq!(g.iter().filter(|i| focusable(**i)).count(), 1, "{id}");
@@ -416,6 +462,14 @@ mod tests {
         }
         // Enfant d'une liste (zone d'édition éventuelle).
         assert!(ignorer_valider(0, ID_CB_EFFET, true));
+        // Boutons des pages (couleur, effets perso) : Entrée les déclenche
+        // eux-mêmes (DM_GETDEFID), jamais bloquée ni changée en Valider.
+        for id in BOUTONS_ACCENT.iter().chain(&BOUTONS_EFFETS) {
+            assert!(bouton_de_page(*id) && !ignorer_valider(*id, 0, true), "{id}");
+        }
+        for id in [ID_VALIDER, ID_TESTER, ID_FERMER, ID_CB_EFFET, ID_NOTE_EFFETS_PERSO, 0] {
+            assert!(!bouton_de_page(id), "{id}");
+        }
         // Entrée sur Valider, Tester, Fermer, un champ de raccourci : permis.
         for id in [ID_VALIDER, ID_TESTER, ID_FERMER, ID_ED_BASCULE, 0] {
             assert!(!ignorer_valider(id, 0, true), "{id}");

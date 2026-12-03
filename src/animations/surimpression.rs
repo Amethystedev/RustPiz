@@ -19,13 +19,19 @@
 //! ([`Contenu::Shader`], rendu image par image par
 //! [`effet_gpu`](super::effet_gpu) dans une swapchain de composition) ; le
 //! chemin DirectComposition ci-dessus est inchangé.
+//!
+//! v0.9.0 (effets perso sans shader) : décalage X animé du contenu et
+//! rotation animée (groupe de transformations [échelle, rotation] autour
+//! du centre du plan). Sans ces pistes (tous les effets intégrés), l'arbre
+//! est construit exactement comme avant.
 
 use windows::core::{w, IUnknown, Interface};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Direct2D::Common::D2D1_BORDER_MODE_HARD;
 use windows::Win32::Graphics::Direct3D11::{ID3D11Texture2D, D3D11_BOX, D3D11_TEXTURE2D_DESC};
 use windows::Win32::Graphics::DirectComposition::{
-    IDCompositionAnimation, IDCompositionDevice2, IDCompositionTarget, IDCompositionVisual,
+    IDCompositionAnimation, IDCompositionDevice2, IDCompositionTarget, IDCompositionTransform,
+    IDCompositionVisual,
 };
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -303,7 +309,7 @@ pub unsafe fn lancer_shader(
     logging::info(&format!(
         "Surimpression #{id} ({sens:?}) lancée pour {cible:#x} : effet à shader « {} », durée \
          {:.0} ms.",
-        plan.effet.nom(),
+        plan.source.nom(),
         plan.duree * 1000.0
     ));
     Ok(AnimationActive {
@@ -369,7 +375,10 @@ unsafe fn construire_arbre(
     objets.push(decoupe.cast()?);
 
     // Échelle autour du centre du plan.
-    if plan.echelle_x.is_some() || plan.echelle_y.is_some() {
+    if plan.rotation.is_some() {
+        // Effets perso : [échelle, rotation] autour du centre du plan.
+        construire_transformations_perso(dev, &contenu, plan, &mut objets)?;
+    } else if plan.echelle_x.is_some() || plan.echelle_y.is_some() {
         let echelle = dev.CreateScaleTransform()?;
         echelle.SetCenterX2(plan.centre.0)?;
         echelle.SetCenterY2(plan.centre.1)?;
@@ -385,6 +394,13 @@ unsafe fn construire_arbre(
         }
         contenu.SetTransform(&echelle)?;
         objets.push(echelle.cast()?);
+    }
+
+    // Décalage horizontal (effets perso uniquement).
+    if let Some(piste) = &plan.decalage_x {
+        let anim = creer_animation(dev, piste)?;
+        contenu.SetOffsetX(&anim)?;
+        objets.push(anim.cast()?);
     }
 
     // Décalage vertical (glissement).
@@ -415,6 +431,51 @@ unsafe fn construire_arbre(
     // Un seul Commit : les animations démarrent à cet instant, côté DWM.
     dev.Commit()?;
     Ok((cible_dcomp, objets))
+}
+
+/// Transformations d'un effet perso avec rotation : échelle (si présente)
+/// PUIS rotation, toutes deux autour de `plan.centre`, réunies dans un
+/// groupe de transformations. Angle en degrés, positif = sens horaire
+/// (convention DirectComposition, axe Y vers le bas).
+unsafe fn construire_transformations_perso(
+    dev: &IDCompositionDevice2,
+    contenu: &windows::Win32::Graphics::DirectComposition::IDCompositionVisual2,
+    plan: &PlanAnimation,
+    objets: &mut Vec<IUnknown>,
+) -> Result<(), ErreurAnimation> {
+    let mut transformations: Vec<Option<IDCompositionTransform>> = Vec::with_capacity(2);
+    if plan.echelle_x.is_some() || plan.echelle_y.is_some() {
+        let echelle = dev.CreateScaleTransform()?;
+        echelle.SetCenterX2(plan.centre.0)?;
+        echelle.SetCenterY2(plan.centre.1)?;
+        if let Some(piste) = &plan.echelle_x {
+            let anim = creer_animation(dev, piste)?;
+            echelle.SetScaleX(&anim)?;
+            objets.push(anim.cast()?);
+        }
+        if let Some(piste) = &plan.echelle_y {
+            let anim = creer_animation(dev, piste)?;
+            echelle.SetScaleY(&anim)?;
+            objets.push(anim.cast()?);
+        }
+        objets.push(echelle.cast()?);
+        // Conversion statique vers l'interface de base (sans QueryInterface).
+        transformations.push(Some(IDCompositionTransform::from(echelle)));
+    }
+    if let Some(piste) = &plan.rotation {
+        let rotation = dev.CreateRotateTransform()?;
+        rotation.SetCenterX2(plan.centre.0)?;
+        rotation.SetCenterY2(plan.centre.1)?;
+        let anim = creer_animation(dev, piste)?;
+        rotation.SetAngle(&anim)?;
+        objets.push(anim.cast()?);
+        objets.push(rotation.cast()?);
+        transformations.push(Some(IDCompositionTransform::from(rotation)));
+    }
+    let groupe = dev.CreateTransformGroup(&transformations)?;
+    contenu.SetTransform(&groupe)?;
+    objets.push(groupe.cast()?);
+    Ok(())
 }
 
 /// Termine une animation : restaure la vraie fenêtre si elle était

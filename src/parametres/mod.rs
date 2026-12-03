@@ -17,7 +17,12 @@
 //! - « Jelly » : activation et puissance (0-100 %, pas de 1) ;
 //! - « Effets Ouverture/Fermeture » : animation de l'ouverture, de la
 //!   fermeture, choix de l'effet (tous les effets, shaders compris ; effet
-//!   en échec marqué « (indisponible : voir journal) ») ;
+//!   en échec marqué « (indisponible : voir journal) ») ; effets perso
+//!   `.rpfx` (v0.9.0) : liste `liste_effets` (intégrés puis perso, effet
+//!   perso introuvable conservé), import par la boîte « Ouvrir » ou par
+//!   glisser-déposer d'un fichier sur la fenêtre (`WM_DROPFILES`) et
+//!   suppression (`effets_perso`) ; rien n'est écrit dans `config.toml` avant
+//!   « Valider » ;
 //! - « Barre des tâches » (v0.6.0) : activation et thème (54 thèmes de
 //!   `themes_barre`, triés par nom) ; « Miniatures » (v0.6.0) : activation et
 //!   taille (100-300 %) ; ces deux sections sont transmises à l'intégration
@@ -38,11 +43,12 @@
 //!
 //! Modules : purs (testés hors Windows) `ids`, `sections`, `disposition`,
 //! `mise_en_page`, `vectoriel` (rastériseur antialiasé maison), `icones`,
-//! `roue` (sélecteur de couleur, v0.8.3) ;
+//! `roue` (sélecteur de couleur, v0.8.3), `liste_effets` (v0.9.0) ;
 //! Win32 `dessin` (polices, ressources du thème, double tampon, owner-draw),
 //! `habillage` (thème clair/sombre, accent), `controles` (sous-classes :
 //! survol, curseurs, listes), `menu_lateral`, `a_propos`, `selecteur`
-//! (couleur d'accentuation), `pages` (création des
+//! (couleur d'accentuation), `effets_perso` (import / suppression
+//! d'effets perso, v0.9.0), `pages` (création des
 //! contrôles), `capture` (raccourcis), `saisie` (Valider / Tester /
 //! annulation).
 //!
@@ -115,9 +121,11 @@ mod controles;
 mod defilement;
 mod dessin;
 mod disposition;
+mod effets_perso;
 mod habillage;
 mod icones;
 mod ids;
+mod liste_effets;
 mod menu_lateral;
 mod mise_en_page;
 mod pages;
@@ -145,6 +153,7 @@ use windows::Win32::UI::Controls::{
     INITCOMMONCONTROLSEX, MEASUREITEMSTRUCT, NMCUSTOMDRAW, NMHDR, NM_CUSTOMDRAW, ODT_BUTTON,
 };
 use windows::Win32::UI::HiDpi::GetDpiForSystem;
+use windows::Win32::UI::Shell::{DragAcceptFiles, HDROP};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetFocus, GetKeyState, SetFocus, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON,
     VK_RETURN,
@@ -157,7 +166,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CBN_DROPDOWN, CBN_SELCHANGE, DC_HASDEFID, DM_GETDEFID, IDC_ARROW, MSG, SM_CXSCREEN,
     SM_CYSCREEN, SW_HIDE, SW_SHOW, WA_INACTIVE, WINDOW_EX_STYLE, WM_ACTIVATE, WM_CLOSE,
     WM_COMMAND, WM_CREATE, WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX,
-    WM_CTLCOLORSTATIC, WM_DESTROY, WM_DRAWITEM, WM_ERASEBKGND, WM_HSCROLL, WM_MEASUREITEM,
+    WM_CTLCOLORSTATIC, WM_DESTROY, WM_DRAWITEM, WM_DROPFILES, WM_ERASEBKGND, WM_HSCROLL, WM_MEASUREITEM,
     EN_CHANGE, EN_KILLFOCUS,
     WM_KEYDOWN, WM_MOUSEWHEEL, WM_NCDESTROY, WM_NOTIFY, WM_PAINT, WM_SETFOCUS, WM_SETREDRAW,
     WM_SETTINGCHANGE, WM_SYSKEYDOWN, WM_VSCROLL, WNDCLASSW, WS_CAPTION, WS_CLIPCHILDREN,
@@ -187,8 +196,16 @@ thread_local! {
     /// la capture ; lus par « Valider ».
     static RACCOURCIS: RefCell<[String; 3]> =
         const { RefCell::new([String::new(), String::new(), String::new()]) };
-    /// L'utilisateur a choisi un effet dans la liste (CBN_SELCHANGE).
+    /// L'utilisateur a choisi un effet dans la liste (CBN_SELCHANGE), ou un
+    /// effet perso a été importé / supprimé (v0.9.0).
     static EFFET_CHOISI: Cell<bool> = const { Cell::new(false) };
+    /// Noms de configuration des entrées de la liste des effets (même index
+    /// que la liste déroulante ; `liste_effets`), lus par « Valider » /
+    /// « Tester » (v0.9.0).
+    static ENTREES_EFFETS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// Import ou suppression d'effet perso en cours (boîtes modales :
+    /// anti-réentrance, v0.9.0).
+    static IMPORT_EN_COURS: Cell<bool> = const { Cell::new(false) };
     /// Contrôle qui avait le focus quand la fenêtre a été désactivée.
     static FOCUS_MEMO: Cell<isize> = const { Cell::new(0) };
     /// Section affichée (indice de `Section::TOUTES`).
@@ -639,6 +656,12 @@ unsafe extern "system" fn procedure_parametres(
                 construire(hwnd, &d, &plan);
                 afficher_section(hwnd, Section::Transparence);
             }
+            // Glisser-déposer d'un fichier .rpfx sur la fenêtre (v0.9.0).
+            DragAcceptFiles(hwnd, true);
+            LRESULT(0)
+        }
+        WM_DROPFILES => {
+            effets_perso::sur_depot(hwnd, HDROP(wparam.0 as *mut core::ffi::c_void));
             LRESULT(0)
         }
         WM_ERASEBKGND => LRESULT(1),
@@ -741,6 +764,9 @@ unsafe extern "system" fn procedure_parametres(
                 }
                 // Sélecteur de couleur (v0.8.3).
                 _ if BOUTONS_ACCENT.contains(&id) && clic => selecteur::commande(hwnd, id),
+                // Effets perso (v0.9.0).
+                ID_BT_IMPORTER_EFFET if clic => effets_perso::importer_par_dialogue(hwnd),
+                ID_BT_SUPPRIMER_EFFET if clic => effets_perso::supprimer_selection(hwnd),
                 ID_ED_HEX if code == EN_CHANGE => selecteur::hex_modifie(hwnd),
                 ID_ED_HEX if code == EN_KILLFOCUS => selecteur::hex_quitte(hwnd),
                 _ if LISTES.contains(&id)
@@ -810,7 +836,9 @@ unsafe extern "system" fn procedure_parametres(
                 ID_MESSAGE => p.erreur,
                 ID_ETAT_JELLY | ID_ETAT_EFFETS => p.etat,
                 ID_AIDE_DWM | ID_AIDE_RACCOURCIS | ID_NOTE_BARRE | ID_NOTE_MINIATURES
-                | ID_NOTE_MODE | ID_NOTE_LANCER | ID_LBL_FAVORIS => p.texte_secondaire,
+                | ID_NOTE_MODE | ID_NOTE_LANCER | ID_LBL_FAVORIS | ID_NOTE_EFFETS_PERSO => {
+                    p.texte_secondaire
+                }
                 _ => p.texte,
             };
             let (fond, pinceau_fond) = if champ {
@@ -846,8 +874,9 @@ unsafe extern "system" fn procedure_parametres(
                 ID_FERMER
             } else if !tester.0.is_null() && focus == tester {
                 ID_TESTER
-            } else if BOUTONS_ACCENT.contains(&id_focus) {
-                // Boutons du sélecteur de couleur : Entrée les déclenche.
+            } else if bouton_de_page(id_focus) {
+                // Boutons du sélecteur de couleur et des effets perso :
+                // Entrée les déclenche.
                 id_focus
             } else {
                 ID_VALIDER
@@ -924,6 +953,11 @@ unsafe extern "system" fn procedure_parametres(
                 }
             });
             EFFET_CHOISI.with(|c| c.set(false));
+            ENTREES_EFFETS.with(|e| {
+                if let Ok(mut e) = e.try_borrow_mut() {
+                    e.clear();
+                }
+            });
             saisie::TEST_FAIT.with(|c| c.set(false));
             saisie::ACTIF_AVANT_TEST.with(|c| c.set(None));
             FOCUS_MEMO.with(|c| c.set(0));

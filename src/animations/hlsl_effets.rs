@@ -29,98 +29,11 @@ float4 vs_plein_ecran(uint id : SV_VertexID) : SV_POSITION
 }
 "#;
 
-/// Prélude commun : constantes, image, échantillonneur et utilitaires.
-pub const PRELUDE_HLSL: &str = r#"
-cbuffer Constantes : register(b0)
-{
-    float2 taille_cible;   // swapchain size (pixels, margin included)
-    float2 taille_image;   // window image size (pixels)
-    float2 marge;          // margin (pixels) in X and Y
-    float progression;     // 0 = intact, 1 = gone
-    float graine;          // random seed, 0 <= graine < 1
-    float rayon;           // rounded corner radius (pixels)
-    float sens;            // 0 = closing, 1 = opening (information only)
-    float opacite;         // global opacity
-    float reserve;
-};
-
-Texture2D image : register(t0);
-SamplerState ech : register(s0);
-
-// Windows 11 rounded corners (image pixels), edge smoothed over 1 pixel.
-float masque_coins(float2 px)
-{
-    float2 q = min(px, taille_image - px);
-    float2 d = float2(rayon, rayon) - q;
-    float m = 1.0;
-    if (rayon > 0.0 && d.x > 0.0 && d.y > 0.0)
-    {
-        m = saturate(0.5 - (length(d) - rayon));
-    }
-    return m;
-}
-
-// Premultiplied window colour at uv; transparent outside [0, 1].
-float4 lire(float2 uv)
-{
-    float4 c = float4(0.0, 0.0, 0.0, 0.0);
-    if (uv.x >= 0.0 && uv.y >= 0.0 && uv.x <= 1.0 && uv.y <= 1.0)
-    {
-        c = image.SampleLevel(ech, uv, 0.0) * masque_coins(uv * taille_image);
-    }
-    return c;
-}
-
-// Hash of a 2D point, result in 0..1.
-float h21(float2 p)
-{
-    float2 q = frac(p * float2(0.1031, 0.1173) + float2(0.31, 0.77));
-    q += dot(q, q.yx + 19.19);
-    return frac((q.x + q.y) * q.x);
-}
-
-// Smooth value noise in [0, 1].
-float bruit(float2 p)
-{
-    float2 i = floor(p);
-    float2 f = frac(p);
-    float2 u = f * f * (3.0 - 2.0 * f);
-    float a = h21(i);
-    float b = h21(i + float2(1.0, 0.0));
-    float c = h21(i + float2(0.0, 1.0));
-    float d = h21(i + float2(1.0, 1.0));
-    return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
-}
-
-// Fractal noise (4 octaves), result in 0..1.
-float fbm(float2 p)
-{
-    float v = 0.0;
-    float a = 0.5;
-    [unroll] for (int k = 0; k < 4; k++)
-    {
-        v += a * bruit(p);
-        p = p * 2.03 + float2(17.0, 9.0);
-        a *= 0.5;
-    }
-    return v;
-}
-
-// Linear remap of x from [a, b] to [0, 1], clamped.
-float remap(float x, float a, float b)
-{
-    return saturate((x - a) / (b - a));
-}
-"#;
-
-/// Épilogue commun : point d'entrée du pixel shader.
-pub const EPILOGUE_HLSL: &str = r#"
-float4 ps_effet(float4 pos : SV_POSITION) : SV_TARGET
-{
-    float2 px = pos.xy - marge;
-    return effet(px / taille_image, px) * opacite;
-}
-"#;
+/// Prélude et épilogue communs (constantes, image, échantillonneur,
+/// utilitaires ; point d'entrée `ps_effet`) : définis depuis la v0.9.1 dans
+/// la bibliothèque `rustpiz-rpfx` (les effets perso en dépendent) et
+/// réexportés ici, texte inchangé, pour les effets intégrés.
+pub use rustpiz_rpfx::hlsl::{EPILOGUE_HLSL, PRELUDE_HLSL};
 
 /// Pixellisation : blocs de 1 à 48 px (centre du bloc échantillonné), puis
 /// extinction douce des blocs dans un ordre aléatoire (cellules de 48 px).
@@ -743,8 +656,6 @@ float4 effet(float2 uv, float2 px)
 
 // Sources passées telles quelles à D3DCompile : ASCII pur exigé.
 const _: () = assert!(VS_HLSL.is_ascii());
-const _: () = assert!(PRELUDE_HLSL.is_ascii());
-const _: () = assert!(EPILOGUE_HLSL.is_ascii());
 const _: () = assert!(CORPS_PIXELLISATION.is_ascii());
 const _: () = assert!(CORPS_BALAYAGE_PIXELS.is_ascii());
 const _: () = assert!(CORPS_GLITCH.is_ascii());

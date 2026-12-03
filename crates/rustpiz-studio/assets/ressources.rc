@@ -1,0 +1,9 @@
+// Ressources Windows de rustpiz-studio.exe (compilees par windres, voir
+// build.rs de la crate). ASCII seulement.
+// 1 : icone (celle de RustPiz, assets/icon.ico de la racine du depot).
+// RT_MANIFEST (24) : manifeste (controles v6, DPI par moniteur, Windows 10/11).
+// VERSIONINFO : genere par build.rs dans OUT_DIR/version.rc depuis Cargo.toml.
+
+1 ICON "../../assets/icon.ico"
+1 24  "assets/app.manifest"
+#include "version.rc"

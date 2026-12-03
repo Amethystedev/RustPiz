@@ -64,10 +64,13 @@ pub fn echec(contexte: &str, etape: &str, e: windows::core::Error) -> EchecD3d {
     }
 }
 
-/// Erreur non Windows d'une étape (journalisée).
+/// Erreur non Windows d'une étape (journalisée). Le motif peut venir du
+/// compilateur (shader d'un tiers) : il est mis sur une ligne et tronqué
+/// dans le journal, conservé entier dans l'`EchecD3d`.
 pub fn refus(contexte: &str, etape: &str, motif: String) -> EchecD3d {
     logging::avertir(&format!(
-        "{contexte} : échec à l'étape « {etape} » — {motif}."
+        "{contexte} : échec à l'étape « {etape} » — {}.",
+        super::perso::texte_journal(&motif)
     ));
     EchecD3d {
         etape: etape.to_string(),

@@ -1,0 +1,22 @@
+# Effet « Dissolution » : avec shader. p0 = largeur du liseré,
+# p1, p2, p3 = couleur du liseré (rouge, vert, bleu, de 0 à 1).
+format = 1
+id = "dissolution"
+nom = "Dissolution"
+auteur = "RustPiz"
+version = "1.0.0"
+licence = "CC0-1.0"
+description = "La fenêtre se dissout en laissant un liseré lumineux."
+duree_ms = 700
+
+[pistes.p0]
+images = [ { t = 0, v = 0.08 } ]
+
+[pistes.p1]
+images = [ { t = 0, v = 1.0 } ]
+
+[pistes.p2]
+images = [ { t = 0, v = 0.55 } ]
+
+[pistes.p3]
+images = [ { t = 0, v = 0.1 } ]
