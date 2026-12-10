@@ -10,8 +10,8 @@
 > [logiciels transparents](#logiciels-transparents), avec l'Explorateur et
 > [Arke](https://github.com/Koimsurai/Arke) par défaut) et **RustPiz Studio** ont
 > été essayés sous Windows 11 et validés. La mise à jour automatique est elle
-> aussi validée. La v0.10.0 n'est pas encore publiée en release : son exécutable
-> est dans [`dist/`](dist).
+> aussi validée. Elle est publiée dans les
+> [releases](https://github.com/Amethystedev/RustPiz/releases/latest).
 
 **RustPiz** (contraction de *Rust* et *Compiz*) est une application Windows native
 en **Rust** qui habille les fenêtres de Windows 11 d'effets modernes, le tout
