@@ -538,7 +538,7 @@ pub fn elements(
             p.bascule(
                 ID_SW_EXPLORATEUR,
                 Genre::Interrupteur,
-                "Explorateur automatiquement transparent (nouvelles fenêtres)",
+                "Explorateur et Arke transparents (nouvelles fenêtres)",
             );
             p.espace(12);
             let raccourcis = [

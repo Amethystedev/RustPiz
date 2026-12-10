@@ -1,5 +1,5 @@
 //! Application événementielle des règles automatiques (profils et
-//! transparence de l'Explorateur) dès l'affichage d'une fenêtre, sans
+//! transparence de l'Explorateur et d'Arke) dès l'affichage d'une fenêtre, sans
 //! attendre le scan périodique de secours (`profils::scanner`).
 //!
 //! Un crochet `SetWinEventHook` **hors contexte** (`WINEVENT_OUTOFCONTEXT`

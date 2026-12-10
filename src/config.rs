@@ -28,9 +28,10 @@ pub struct Config {
     /// Si vrai, la transparence est active dès le démarrage.
     pub activer_au_demarrage: bool,
     /// Si vrai, les fenêtres de l'Explorateur (explorer.exe, classe
-    /// CabinetWClass) sont automatiquement rendues transparentes avec
-    /// l'opacité de base — au démarrage et à l'ouverture de nouvelles
-    /// fenêtres. Les profils utilisateur restent prioritaires.
+    /// CabinetWClass) et les fenêtres applicatives d'Arke (arke.exe) sont
+    /// automatiquement rendues transparentes avec l'opacité de base — au
+    /// démarrage et à l'ouverture de nouvelles fenêtres. Les profils
+    /// utilisateur restent prioritaires.
     pub transparence_explorateur: bool,
     /// Effet d'animation d'ouverture / fermeture des fenêtres
     /// (`aucun`, `fondu`, `zoom`, `glissement`, `retrecissement`,
@@ -274,10 +275,11 @@ opacite_defaut = 80
 # Si vrai, la transparence est active dès le démarrage de l'application.
 activer_au_demarrage = true
 
-# Si vrai, les fenêtres de l'Explorateur Windows (explorer.exe) sont
+# Si vrai, les fenêtres de l'Explorateur Windows (explorer.exe) et de
+# l'explorateur de fichiers Arke (arke.exe, hors menus et popups) sont
 # automatiquement rendues transparentes avec l'opacité de base :
 # - au démarrage de RustPiz (fenêtres déjà ouvertes) ;
-# - à l'ouverture de toute nouvelle fenêtre de l'Explorateur.
+# - à l'ouverture de toute nouvelle fenêtre.
 # Les profils [[profils]] définis plus bas restent prioritaires.
 transparence_explorateur = true
 

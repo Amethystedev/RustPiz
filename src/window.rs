@@ -459,7 +459,9 @@ unsafe fn restaurer_interne(hwnd: HWND, modifiee: &FenetreModifiee) {
         let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
         // ...et enfin on retire WS_EX_LAYERED si c'est nous qui l'avions ajouté.
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, modifiee.exstyle_origine);
-    } else if let (Some(a), true) = (modifiee.alpha_origine, modifiee.opacite_courante != 100) {
+    } else if modifiee.opacite_courante != 100 {
+        // Fenêtre déjà layered : alpha d'origine, ou opaque s'il était illisible.
+        let a = modifiee.alpha_origine.unwrap_or(255);
         let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), a, LWA_ALPHA);
     }
 }
@@ -478,7 +480,7 @@ pub fn basculer_fenetre_sous_curseur() {
         let deja_transparente = etat
             .fenetres
             .get(&cle)
-            .map(|f| f.layered_ajoute)
+            .map(|f| explorer::transparente_par_nous(f.layered_ajoute, f.opacite_courante))
             .unwrap_or(false);
         if deja_transparente {
             if let Some(modifiee) = etat.fenetres.remove(&cle) {
@@ -506,7 +508,7 @@ pub fn ajuster_opacite_sous_curseur(delta: i16) {
         let opacite_actuelle = etat
             .fenetres
             .get(&cle)
-            .filter(|f| f.layered_ajoute)
+            .filter(|f| explorer::transparente_par_nous(f.layered_ajoute, f.opacite_courante))
             .map(|f| f.opacite_courante);
         if let Some(actuelle) = opacite_actuelle {
             let nouvelle =
@@ -655,7 +657,7 @@ unsafe fn est_ephemere(hwnd: HWND) -> bool {
 }
 
 /// Cœur commun aux deux chemins (scan et événement) : cherche la première
-/// règle (profil utilisateur, puis règle intégrée de l'Explorateur) et
+/// règle (profil utilisateur, puis règle intégrée Explorateur / Arke) et
 /// l'applique. Ne touche pas à `traitees`.
 fn appliquer_profil_interne(etat: &mut EtatApp, hwnd: HWND) -> IssueProfil {
     let mut applique = false;
@@ -689,19 +691,24 @@ fn appliquer_profil_interne(etat: &mut EtatApp, hwnd: HWND) -> IssueProfil {
                 }
             }
             applique = true;
-        } else if etat.config.transparence_explorateur
-            && processus.eq_ignore_ascii_case("explorer.exe")
-            && (classe.eq_ignore_ascii_case("CabinetWClass")
-                || classe.eq_ignore_ascii_case("ExploreWClass"))
+        } else if let Some(regle) = etat
+            .config
+            .transparence_explorateur
+            .then(|| {
+                let exstyle = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } as u32;
+                explorer::regle_integree(&processus, &classe, exstyle)
+            })
+            .flatten()
         {
-            // Règle intégrée : les fenêtres de l'Explorateur sont rendues
-            // transparentes avec l'opacité de base (priorité moindre que
-            // les profils utilisateur).
+            // Règle intégrée : les fenêtres de l'Explorateur et d'Arke sont
+            // rendues transparentes avec l'opacité de base (priorité moindre
+            // que les profils utilisateur).
             let opacite = etat.opacite;
             if opacite < 100 {
                 logging::info(&format!(
-                    "Explorateur détecté ({classe}) : transparence automatique \
-                     appliquée ({opacite} %) à {hwnd:?}."
+                    "{} détecté ({classe}) : transparence automatique \
+                     appliquée ({opacite} %) à {hwnd:?}.",
+                    regle.nom()
                 ));
                 appliquer_interne(etat, hwnd, opacite);
                 applique = true;
@@ -718,7 +725,7 @@ fn appliquer_profil_interne(etat: &mut EtatApp, hwnd: HWND) -> IssueProfil {
 /// Issue de [`appliquer_profil_interne`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum IssueProfil {
-    /// Un profil ou la règle de l'Explorateur a été appliqué.
+    /// Un profil ou la règle intégrée (Explorateur, Arke) a été appliqué.
     Appliquee,
     /// Fenêtre exclue (`est_exclue` : notre fenêtre, invisible/réduite,
     /// classe ou processus exclu, plein écran).
@@ -749,7 +756,7 @@ pub fn basculer_activation() {
             restaurer_toutes_interne(etat);
         } else {
             // Réactivation : on réévalue les règles automatiques
-            // (profils + Explorateur) au prochain scan.
+            // (profils + Explorateur et Arke) au prochain scan.
             etat.traitees.clear();
         }
     });

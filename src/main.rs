@@ -214,7 +214,7 @@ fn main() {
         reactivite::installer(hwnd);
 
         // Scan immédiat au démarrage : applique les profils et la
-        // transparence automatique de l'Explorateur aux fenêtres déjà
+        // transparence automatique (Explorateur, Arke) aux fenêtres déjà
         // ouvertes (sans attendre le premier passage du minuteur).
         profils::scanner();
 

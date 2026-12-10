@@ -6,9 +6,10 @@
 > Le rôle de l'humain s'est limité à décrire les besoins, tester l'application
 > sous Windows et valider (ou non) chaque version.
 
-> ✅ **État : tout fonctionne.** La v0.9.1 et **RustPiz Studio** ont été
-> essayés sous Windows 11 et validés (effets personnalisés compris). La mise à
-> jour automatique est elle aussi validée.
+> ✅ **État : tout fonctionne.** La v0.9.2 (transparence automatique du
+> gestionnaire de fichiers [Arke](https://github.com/Koimsurai/Arke), en plus de
+> l'Explorateur) et **RustPiz Studio** ont été essayés sous Windows 11 et validés.
+> La mise à jour automatique est elle aussi validée.
 
 **RustPiz** (contraction de *Rust* et *Compiz*) est une application Windows native
 en **Rust** qui habille les fenêtres de Windows 11 d'effets modernes, le tout
@@ -304,7 +305,7 @@ fermeture de l'application.
 |-|-|
 |**Activer Transparence**|Interrupteur général (équivalent du double-clic sur l'icône)|
 |**Activer la transparence au démarrage**|Active la transparence dès le lancement de RustPiz|
-|**Explorateur automatiquement transparent**|Rend transparentes les fenêtres de l'Explorateur déjà ouvertes et les nouvelles, dès leur affichage (voir [Délai d'application](#délai-dapplication))|
+|**Explorateur et Arke transparents**|Rend transparentes les fenêtres de l'Explorateur et d'Arke (explorateur de fichiers tiers, `arke.exe`) déjà ouvertes et les nouvelles, dès leur affichage. Les menus et popups d'Arke ne sont pas concernés, mais ses fenêtres de Propriétés le sont (voir [Délai d'application](#délai-dapplication))|
 |**Opacité par défaut**|Curseur de 10 % (très transparent) à 100 % (opaque)|
 |**Effet DWM (fenêtre sous le curseur)**|Aucun, Mica, Mica Alt, Acrylique ou Verre ; appliqué **3 secondes après Tester ou Valider** à la fenêtre sous le curseur (le choix « (ne rien changer) » n'y touche pas)|
 |**Raccourci bascule / Opacité − / Opacité +**|Champs de capture des trois raccourcis globaux|
@@ -323,7 +324,7 @@ et à la fermeture de l'application.
 
 ### Délai d'application
 
-La transparence de l'Explorateur et les profils automatiques s'appliquent **dès
+La transparence de l'Explorateur et d'Arke et les profils automatiques s'appliquent **dès
 l'affichage** d'une fenêtre. Une vérification de secours a lieu toutes les 500 ms
 pour les fenêtres non traitées à ce moment-là. Quand **Animer l'ouverture des
 fenêtres** est activé, l'application immédiate est suspendue : seule la
@@ -480,6 +481,12 @@ La taille des miniatures nécessite Windows 11 build 26100 ou plus ; le fichier
 de symboles de Microsoft est alors téléchargé une fois. La désactivation, la
 fermeture de RustPiz ou de la session retirent thèmes et correctifs ; la DLL
 reste chargée mais inerte dans `explorer.exe` jusqu'à son redémarrage.
+
+> 💡 **Après une mise à jour de RustPiz**, si le thème n'est pas appliqué (erreur
+> `AdviseVisualTreeChange` / `E_UNEXPECTED` dans le journal), **redémarrez
+> l'Explorateur** (Gestionnaire des tâches → *Explorateur Windows* →
+> *Redémarrer*) en laissant RustPiz lancé : la DLL de l'ancienne version, restée
+> dans `explorer.exe`, est alors déchargée et le thème est réappliqué.
 
 Limites : un seul outil à la fois peut modifier l'interface de la barre (quittez
 Windhawk, TranslucentTB, ExplorerBlurMica…) ; Smart App Control ou
@@ -640,7 +647,7 @@ le menu de l'icône, ou redémarrer).
 ```toml
 opacite_defaut = 80            # opacité en % (10 = très transparent, 100 = opaque)
 activer_au_demarrage = true
-transparence_explorateur = true # Explorateur transparent automatiquement
+transparence_explorateur = true # Explorateur et Arke transparents automatiquement
 effet_fenetre = "zoom"         # animation d'ouverture/fermeture ("perso:<id>" = effet personnalisé installé)
 effet_ouverture = false
 effet_fermeture = false
