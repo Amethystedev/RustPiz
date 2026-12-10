@@ -219,7 +219,7 @@ unsafe fn logiciel_vise(hwnd: HWND, classe: &str, liste: &[String]) -> Option<St
     let exstyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
     let nom = nom_logiciel(hwnd).filter(|n| logiciels::contient(liste, n))?;
     // Explorateurs de fichiers : leur critère propre.
-    if logiciels::PAR_DEFAUT.contains(&nom.as_str()) {
+    if logiciels::EXPLORATEURS.contains(&nom.as_str()) {
         return explorer::regle_integree(&nom, classe, exstyle).map(|_| nom);
     }
     let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;

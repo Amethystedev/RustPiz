@@ -7,8 +7,8 @@
 > sous Windows et valider (ou non) chaque version.
 
 > ✅ **État : tout fonctionne.** La v0.10.0 (liste des
-> [logiciels transparents](#logiciels-transparents), avec l'Explorateur et
-> [Arke](https://github.com/Koimsurai/Arke) par défaut) et **RustPiz Studio** ont
+> [logiciels transparents](#logiciels-transparents), avec l'Explorateur par
+> défaut) et **RustPiz Studio** ont
 > été essayés sous Windows 11 et validés. La mise à jour automatique est elle
 > aussi validée. Elle est publiée dans les
 > [releases](https://github.com/Amethystedev/RustPiz/releases/latest).
@@ -308,7 +308,7 @@ fermeture de l'application.
 |**Activer Transparence**|Interrupteur général (équivalent du double-clic sur l'icône)|
 |**Activer la transparence au démarrage**|Active la transparence dès le lancement de RustPiz|
 |**Opacité par défaut**|Curseur de 10 % (très transparent) à 100 % (opaque)|
-|**Activer transparence dans**|Liste des logiciels rendus transparents (Explorateur Windows et Arke par défaut), avec **Ajouter…** et **Retirer** (voir [Logiciels transparents](#logiciels-transparents))|
+|**Activer transparence dans**|Liste des logiciels rendus transparents (Explorateur Windows par défaut), avec **Ajouter…** et **Retirer** (voir [Logiciels transparents](#logiciels-transparents))|
 |**Effet DWM (fenêtre sous le curseur)**|Aucun, Mica, Mica Alt, Acrylique ou Verre ; appliqué **3 secondes après Tester ou Valider** à la fenêtre sous le curseur (le choix « (ne rien changer) » n'y touche pas)|
 |**Raccourci bascule / Opacité − / Opacité +**|Champs de capture des trois raccourcis globaux|
 
@@ -316,9 +316,10 @@ fermeture de l'application.
 
 Les logiciels de la liste reçoivent tous la même **opacité par défaut**, pour
 leurs fenêtres déjà ouvertes et les suivantes. La liste contient au départ
-l'**Explorateur Windows** (ses fenêtres de fichiers) et **Arke**, explorateur de
-fichiers tiers (ses menus et popups ne sont pas concernés, ses fenêtres de
-Propriétés le sont). Ils se retirent comme les autres.
+l'**Explorateur Windows** (ses fenêtres de fichiers), que vous pouvez retirer.
+Si vous utilisez [Arke](https://github.com/Koimsurai/Arke), un explorateur de
+fichiers tiers, ajoutez-le comme les autres (ses menus et popups ne sont pas
+concernés, ses fenêtres de Propriétés le sont).
 
 Pour en ajouter un :
 
@@ -351,7 +352,7 @@ et à la fermeture de l'application.
 
 ### Délai d'application
 
-La transparence de l'Explorateur et d'Arke et les profils automatiques s'appliquent **dès
+La transparence des logiciels de la liste et les profils automatiques s'appliquent **dès
 l'affichage** d'une fenêtre. Une vérification de secours a lieu toutes les 500 ms
 pour les fenêtres non traitées à ce moment-là. Quand **Animer l'ouverture des
 fenêtres** est activé, l'application immédiate est suspendue : seule la
@@ -674,7 +675,7 @@ le menu de l'icône, ou redémarrer).
 ```toml
 opacite_defaut = 80            # opacité en % (10 = très transparent, 100 = opaque)
 activer_au_demarrage = true
-logiciels_transparents = ["explorer.exe", "arke.exe"] # logiciels rendus transparents
+logiciels_transparents = ["explorer.exe"] # logiciels rendus transparents
 effet_fenetre = "zoom"         # animation d'ouverture/fermeture ("perso:<id>" = effet personnalisé installé)
 effet_ouverture = false
 effet_fermeture = false

@@ -286,9 +286,9 @@ activer_au_demarrage = true
 
 # Logiciels rendus transparents avec l'opacité de base (noms d'exécutables),
 # géré par la section Transparence des paramètres. "explorer.exe" désigne les
-# fenêtres de fichiers de l'Explorateur, "arke.exe" l'explorateur Arke.
+# fenêtres de fichiers de l'Explorateur.
 # Les profils [[profils]] définis plus bas restent prioritaires.
-logiciels_transparents = ["explorer.exe", "arke.exe"]
+logiciels_transparents = ["explorer.exe"]
 
 # Animation d'ouverture / fermeture des fenêtres (rendue par le GPU).
 # Effets : "aucun", "fondu", "zoom", "glissement", "retrecissement", "television", "flou",

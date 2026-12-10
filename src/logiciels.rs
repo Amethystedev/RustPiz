@@ -30,8 +30,12 @@ pub fn normaliser(nom: &str) -> Result<String, Refus> {
     }
 }
 
-/// Explorateurs de fichiers présents dans la liste par défaut.
-pub const PAR_DEFAUT: [&str; 2] = ["explorer.exe", "arke.exe"];
+/// Liste par défaut : l'Explorateur Windows seul.
+pub const PAR_DEFAUT: [&str; 1] = ["explorer.exe"];
+
+/// Explorateurs de fichiers à critère de fenêtre propre
+/// (`explorer::regle_integree`), qu'ils soient ajoutés ou par défaut.
+pub const EXPLORATEURS: [&str; 2] = ["explorer.exe", "arke.exe"];
 
 /// Texte affiché dans le tableau pour un exécutable de la liste.
 pub fn libelle(nom: &str) -> String {
@@ -43,7 +47,7 @@ pub fn libelle(nom: &str) -> String {
 }
 
 /// Reprise de l'ancienne clé `transparence_explorateur` (jusqu'à la v0.9.2) :
-/// vraie, les explorateurs de [`PAR_DEFAUT`] sont dans la liste ; fausse, ils
+/// vraie, les logiciels de [`PAR_DEFAUT`] sont dans la liste ; fausse, ils
 /// n'y sont pas ; absente, la liste fait foi.
 pub fn migrer(mut liste: Vec<String>, ancienne_cle: Option<bool>) -> Vec<String> {
     match ancienne_cle {
@@ -110,7 +114,7 @@ mod tests {
     #[test]
     fn reprise_de_l_ancienne_cle() {
         let l = vec!["a.exe".to_string()];
-        assert_eq!(migrer(l.clone(), Some(true)), ["a.exe", "explorer.exe", "arke.exe"]);
+        assert_eq!(migrer(l.clone(), Some(true)), ["a.exe", "explorer.exe"]);
         assert_eq!(migrer(l.clone(), None), ["a.exe"]);
         let avec = migrer(l, Some(true));
         assert_eq!(migrer(avec, Some(false)), ["a.exe"]);
