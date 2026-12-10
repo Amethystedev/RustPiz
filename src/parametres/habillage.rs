@@ -21,7 +21,7 @@ use windows::Win32::UI::Controls::{GetComboBoxInfo, SetWindowTheme, COMBOBOXINFO
 use windows::Win32::UI::WindowsAndMessaging::GetDlgItem;
 
 use super::dessin::{apparence_courante, creer_ressources, installer_ressources};
-use super::ids::{CURSEURS, ID_DEFILEMENT, LISTES};
+use super::ids::{CURSEURS, ID_DEFILEMENT, LISTES, ID_LISTE_LOGICIELS};
 use crate::accent::formater_hex;
 use crate::apparence::{theme_effectif, Couleur, ModeCouleur, Theme};
 use crate::logging;
@@ -94,6 +94,11 @@ pub(super) unsafe fn habiller_listes(hwnd: HWND, theme: Theme) {
     if let Ok(barre) = GetDlgItem(Some(hwnd), ID_DEFILEMENT) {
         if let Err(e) = SetWindowTheme(barre, classe, PCWSTR::null()) {
             signaler_une_fois(2, &format!("Paramètres : thème de la barre de défilement impossible ({e})."));
+        }
+    }
+    if let Ok(tableau) = GetDlgItem(Some(hwnd), ID_LISTE_LOGICIELS) {
+        if let Err(e) = SetWindowTheme(tableau, classe, PCWSTR::null()) {
+            signaler_une_fois(2, &format!("Paramètres : thème du tableau impossible ({e})."));
         }
     }
     for id in LISTES {

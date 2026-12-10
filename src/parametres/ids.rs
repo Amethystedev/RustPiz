@@ -14,7 +14,6 @@ pub(super) const ID_DEFILEMENT: i32 = 3003;
 // Page 1 : transparence.
 pub(super) const ID_SW_ACTIF: i32 = 3101;
 pub(super) const ID_SW_DEMARRAGE: i32 = 3102;
-pub(super) const ID_SW_EXPLORATEUR: i32 = 3103;
 pub(super) const ID_LBL_OPACITE: i32 = 3104;
 pub(super) const ID_TB_OPACITE: i32 = 3105;
 pub(super) const ID_VAL_OPACITE: i32 = 3106;
@@ -28,6 +27,10 @@ pub(super) const ID_ED_DIMINUER: i32 = 3113;
 pub(super) const ID_LBL_AUGMENTER: i32 = 3114;
 pub(super) const ID_ED_AUGMENTER: i32 = 3115;
 pub(super) const ID_AIDE_RACCOURCIS: i32 = 3116;
+pub(super) const ID_LBL_LOGICIELS: i32 = 3117;
+pub(super) const ID_LISTE_LOGICIELS: i32 = 3118;
+pub(super) const ID_BT_AJOUTER_LOGICIEL: i32 = 3119;
+pub(super) const ID_BT_RETIRER_LOGICIEL: i32 = 3120;
 // Page 2 : Jelly.
 pub(super) const ID_SW_JELLY: i32 = 3201;
 pub(super) const ID_LBL_JELLY: i32 = 3202;
@@ -95,7 +98,10 @@ pub(super) const PAGES: [&[i32]; 7] = [
     &[
         ID_SW_ACTIF,
         ID_SW_DEMARRAGE,
-        ID_SW_EXPLORATEUR,
+        ID_LBL_LOGICIELS,
+        ID_LISTE_LOGICIELS,
+        ID_BT_AJOUTER_LOGICIEL,
+        ID_BT_RETIRER_LOGICIEL,
         ID_LBL_OPACITE,
         ID_TB_OPACITE,
         ID_VAL_OPACITE,
@@ -160,10 +166,9 @@ pub(super) const PAGES: [&[i32]; 7] = [
 /// (bit 0 = activé, bit 1 = touché pendant cette ouverture, bit 2 = survolé).
 /// Les huit interrupteurs, puis la case « Lancer au démarrage » (dessinée en
 /// case à cocher).
-pub(super) const BASCULES: [i32; 9] = [
+pub(super) const BASCULES: [i32; 8] = [
     ID_SW_ACTIF,
     ID_SW_DEMARRAGE,
-    ID_SW_EXPLORATEUR,
     ID_SW_JELLY,
     ID_SW_OUVERTURE,
     ID_SW_FERMETURE,
@@ -192,7 +197,11 @@ pub(super) const CHAMPS: [i32; 3] = [ID_ED_BASCULE, ID_ED_DIMINUER, ID_ED_AUGMEN
 
 /// Champs dont le cadre est peint par la fenêtre (`CADRES`, même ordre) :
 /// les trois champs de raccourci, puis le code hexadécimal (v0.8.3).
-pub(super) const CADRES_PEINTS: [i32; 4] = [ID_ED_BASCULE, ID_ED_DIMINUER, ID_ED_AUGMENTER, ID_ED_HEX];
+pub(super) const CADRES_PEINTS: [i32; 5] =
+    [ID_ED_BASCULE, ID_ED_DIMINUER, ID_ED_AUGMENTER, ID_ED_HEX, ID_LISTE_LOGICIELS];
+
+/// Boutons du tableau des logiciels transparents.
+pub(super) const BOUTONS_LOGICIELS: [i32; 2] = [ID_BT_AJOUTER_LOGICIEL, ID_BT_RETIRER_LOGICIEL];
 
 /// Contrôles maison du sélecteur de couleur (classe `RustPizCouleur`) :
 /// roue, barre de luminosité, aperçu (non focusable), favoris.
@@ -210,7 +219,9 @@ pub(super) const BOUTONS_EFFETS: [i32; 2] = [ID_BT_IMPORTER_EFFET, ID_BT_SUPPRIM
 /// perso) : Entrée sur ce bouton focalisé le déclenche lui-même
 /// (`DM_GETDEFID` renvoie son identifiant).
 pub(super) fn bouton_de_page(id: i32) -> bool {
-    BOUTONS_ACCENT.contains(&id) || BOUTONS_EFFETS.contains(&id)
+    BOUTONS_ACCENT.contains(&id)
+        || BOUTONS_EFFETS.contains(&id)
+        || BOUTONS_LOGICIELS.contains(&id)
 }
 
 /// Vrai si Entrée sur ce contrôle (ou sur un enfant de ce contrôle) ne doit
@@ -225,6 +236,7 @@ pub(super) fn sans_defaut(id: i32) -> bool {
         || LIENS.contains(&id)
         || (COULEURS.contains(&id) && id != ID_APERCU_ACCENT)
         || id == ID_ED_HEX
+        || id == ID_LISTE_LOGICIELS
         || id == ID_MENU
 }
 
@@ -241,6 +253,8 @@ pub(super) fn focusable(id: i32) -> bool {
         || BOUTONS.contains(&id)
         || BOUTONS_ACCENT.contains(&id)
         || BOUTONS_EFFETS.contains(&id)
+        || BOUTONS_LOGICIELS.contains(&id)
+        || id == ID_LISTE_LOGICIELS
         || (COULEURS.contains(&id) && id != ID_APERCU_ACCENT)
         || id == ID_ED_HEX
         || id == ID_MENU
@@ -436,7 +450,7 @@ mod tests {
             assert_eq!(g.iter().filter(|i| focusable(**i)).count(), 1, "{id}");
         }
         // Les textes qui précèdent un focusable n'appartiennent pas à son groupe.
-        assert!(debut_de_groupe(Some(ID_SW_EXPLORATEUR), ID_LBL_OPACITE));
+        assert!(debut_de_groupe(Some(ID_SW_DEMARRAGE), ID_LBL_OPACITE));
         assert!(!debut_de_groupe(Some(ID_LBL_OPACITE), ID_AIDE_DWM));
         assert!(debut_de_groupe(None, ID_MESSAGE));
     }

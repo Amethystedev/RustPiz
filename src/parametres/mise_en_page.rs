@@ -64,7 +64,13 @@ pub enum Genre {
     Favoris,
     /// Bouton secondaire (owner-draw) de la page.
     Bouton,
+    /// Tableau des logiciels transparents (cadre ; la liste est dedans).
+    ListeLogiciels,
 }
+
+/// Libellé et boutons du tableau des logiciels transparents.
+pub const TEXTE_LBL_LOGICIELS: &str = "Activer transparence dans";
+pub const TEXTES_BOUTONS_LOGICIELS: [&str; 2] = ["Ajouter…", "Retirer"];
 
 /// Contrôle d'une page.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -456,6 +462,27 @@ impl Page<'_> {
         self.rangee_boutons(&boutons);
     }
 
+    /// Tableau des logiciels transparents : libellé, puis la liste avec
+    /// « Ajouter » et « Retirer » empilés à sa droite.
+    fn tableau_logiciels(&mut self) {
+        self.libelle(ID_LBL_LOGICIELS, TEXTE_LBL_LOGICIELS);
+        self.espace(4);
+        let z = self.zone;
+        let h = self.rangee();
+        let ecart = self.ecart(8);
+        let l = (TEXTES_BOUTONS_LOGICIELS.iter().map(|t| self.m.largeur(t)).max().unwrap_or(0) + self.e(32))
+            .max(self.e(LARGEUR_BOUTON_PAGE_MIN));
+        let x = z.droite - l;
+        let liste = Rect::new(z.gauche, self.y, x - self.e(ECART_BOUTONS_PAGE), self.y + 2 * h + ecart);
+        self.pousser(ID_LISTE_LOGICIELS, Genre::ListeLogiciels, "", liste);
+        let mut y = self.y;
+        for (id, texte) in BOUTONS_LOGICIELS.iter().zip(TEXTES_BOUTONS_LOGICIELS) {
+            self.pousser(*id, Genre::Bouton, texte, Rect::new(x, y, z.droite, y + h));
+            y += h + ecart;
+        }
+        self.y = liste.bas;
+    }
+
     /// Rangée de boutons secondaires alignée à gauche : largeur du texte +
     /// marges (au moins [`LARGEUR_BOUTON_PAGE_MIN`]), renvoyés à la ligne si
     /// la largeur manque (sélecteur de couleur, effets perso).
@@ -534,12 +561,8 @@ pub fn elements(
             p.bascule(ID_SW_ACTIF, Genre::Interrupteur, "Activer Transparence");
             p.espace(2);
             p.bascule(ID_SW_DEMARRAGE, Genre::Interrupteur, "Activer la transparence au démarrage");
-            p.espace(2);
-            p.bascule(
-                ID_SW_EXPLORATEUR,
-                Genre::Interrupteur,
-                "Explorateur et Arke transparents (nouvelles fenêtres)",
-            );
+            p.espace(12);
+            p.tableau_logiciels();
             p.espace(12);
             let raccourcis = [
                 (ID_LBL_BASCULE, ID_ED_BASCULE, "Raccourci bascule"),
@@ -877,15 +900,14 @@ mod tests {
     }
 
     #[test]
-    fn taille_nominale_inchangee() {
-        // Mesures nominales à 96 DPI : la fenêtre garde sa taille de base
-        // (aucune page n'exige d'agrandissement).
+    fn taille_nominale() {
+        // Mesures nominales à 96 DPI : la page « Transparence » et son tableau
+        // des logiciels fixent la hauteur de la fenêtre.
         let m = Estimation { dpi: 96, car: 6.0 };
-        let mes = mesures(&m);
-        let d0 = Disposition::calculer(&mes);
-        assert!(hauteur_requise(d0.page, 96, &m, &ctx(ETAT_EFFETS_LONG), Densite::Normale) <= d0.page.hauteur());
-        assert_eq!(disposition(&m, ETAT_EFFETS_LONG), d0);
-        assert_eq!((d0.client.largeur(), d0.client.hauteur()), (800, 580));
+        let d = disposition(&m, ETAT_EFFETS_LONG);
+        assert_eq!(d.client.largeur(), 800);
+        assert!((580..=720).contains(&d.client.hauteur()), "{}", d.client.hauteur());
+        assert!(d.defilement.is_none());
     }
 
     #[test]
@@ -1224,7 +1246,7 @@ mod tests {
             }
         }
         // Écrans confortables : disposition normale inchangée.
-        for (nom, dpi) in [("1920x1080 100 %", 96), ("1920x1080 125 %", 120), ("1920x1080 150 %", 144)] {
+        for (nom, dpi) in [("1920x1080 100 %", 96), ("1920x1080 125 %", 120)] {
             let ec = ecran(nom, 1920, 1080, dpi);
             let m = Estimation { dpi, car: 7.0 };
             let mut mes = mesures(&m);
@@ -1234,15 +1256,22 @@ mod tests {
             assert!(d.defilement.is_none());
             assert_eq!(d, disposition(&m, ETAT_EFFETS_LONG));
         }
-        // Les trois écrans signalés par l'audit tiennent sans défilement
-        // (densité compacte) ; 1366 x 768 à 150 % défile.
-        for (ec, defile) in ecrans().into_iter().take(4).zip([false, false, false, true]) {
+        // 1920 x 1080 à 150 % tient sans défilement en densité compacte ;
+        // les écrans plus bas défilent.
+        let ec = ecran("1920x1080 150 %", 1920, 1080, 144);
+        let m = Estimation { dpi: ec.dpi, car: 7.0 };
+        let mut mes = mesures(&m);
+        mes.hauteur_client_max = ec.zone.hauteur() - cadre(ec.dpi).1;
+        let d = disposer(mes, &m, &ctx(ETAT_EFFETS_LONG));
+        assert_eq!(d.densite, Densite::Compacte);
+        assert!(d.defilement.is_none());
+        for ec in ecrans().into_iter().take(4) {
             let m = Estimation { dpi: ec.dpi, car: 7.0 };
             let mut mes = mesures(&m);
             mes.hauteur_client_max = ec.zone.hauteur() - cadre(ec.dpi).1;
             let d = disposer(mes, &m, &ctx(ETAT_EFFETS_LONG));
             assert_eq!(d.densite, Densite::Compacte, "{}", ec.nom);
-            assert_eq!(d.defilement.is_some(), defile, "{}", ec.nom);
+            assert!(d.defilement.is_some(), "{}", ec.nom);
         }
     }
 

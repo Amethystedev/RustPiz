@@ -17,6 +17,7 @@ use crate::animations::EffetAnimation;
 use crate::apparence::{Couleur, ModeCouleur};
 use crate::explorer;
 use crate::logging;
+use crate::logiciels;
 use crate::themes_barre;
 
 /// Configuration complète de l'application.
@@ -27,12 +28,14 @@ pub struct Config {
     pub opacite_defaut: u8,
     /// Si vrai, la transparence est active dès le démarrage.
     pub activer_au_demarrage: bool,
-    /// Si vrai, les fenêtres de l'Explorateur (explorer.exe, classe
-    /// CabinetWClass) et les fenêtres applicatives d'Arke (arke.exe) sont
-    /// automatiquement rendues transparentes avec l'opacité de base — au
-    /// démarrage et à l'ouverture de nouvelles fenêtres. Les profils
-    /// utilisateur restent prioritaires.
-    pub transparence_explorateur: bool,
+    /// Ancienne clé (jusqu'à la v0.9.2), reprise dans
+    /// `logiciels_transparents` à la lecture (`logiciels::migrer`) et retirée
+    /// du fichier au prochain enregistrement de la liste.
+    pub transparence_explorateur: Option<bool>,
+    /// Logiciels (noms d'exécutables, ex. `notepad.exe`) dont les fenêtres
+    /// sont rendues transparentes avec l'opacité de base. Géré par la
+    /// section Transparence de la fenêtre de paramètres.
+    pub logiciels_transparents: Vec<String>,
     /// Effet d'animation d'ouverture / fermeture des fenêtres
     /// (`aucun`, `fondu`, `zoom`, `glissement`, `retrecissement`,
     /// `television`, `flou` ; effets à shader depuis la v0.4.7 :
@@ -162,7 +165,8 @@ impl Default for Config {
         Self {
             opacite_defaut: 80,
             activer_au_demarrage: true,
-            transparence_explorateur: true,
+            transparence_explorateur: None,
+            logiciels_transparents: logiciels::PAR_DEFAUT.map(String::from).to_vec(),
             effet_fenetre: "zoom".to_string(),
             effet_ouverture: false,
             effet_fermeture: false,
@@ -203,6 +207,11 @@ impl Config {
             ));
             self.opacite_defaut = 80;
         }
+        let propre = logiciels::assainir(&self.logiciels_transparents);
+        if propre.len() != self.logiciels_transparents.len() {
+            logging::avertir("logiciels_transparents : entrée(s) invalide(s) ou en double ignorée(s).");
+        }
+        self.logiciels_transparents = logiciels::migrer(propre, self.transparence_explorateur);
         if EffetAnimation::depuis_nom(&self.effet_fenetre).is_none() {
             match IdPerso::depuis_nom_config(&self.effet_fenetre) {
                 // Effet perso (installé ou non : un effet introuvable est
@@ -275,13 +284,11 @@ opacite_defaut = 80
 # Si vrai, la transparence est active dès le démarrage de l'application.
 activer_au_demarrage = true
 
-# Si vrai, les fenêtres de l'Explorateur Windows (explorer.exe) et de
-# l'explorateur de fichiers Arke (arke.exe, hors menus et popups) sont
-# automatiquement rendues transparentes avec l'opacité de base :
-# - au démarrage de RustPiz (fenêtres déjà ouvertes) ;
-# - à l'ouverture de toute nouvelle fenêtre.
+# Logiciels rendus transparents avec l'opacité de base (noms d'exécutables),
+# géré par la section Transparence des paramètres. "explorer.exe" désigne les
+# fenêtres de fichiers de l'Explorateur, "arke.exe" l'explorateur Arke.
 # Les profils [[profils]] définis plus bas restent prioritaires.
-transparence_explorateur = true
+logiciels_transparents = ["explorer.exe", "arke.exe"]
 
 # Animation d'ouverture / fermeture des fenêtres (rendue par le GPU).
 # Effets : "aucun", "fondu", "zoom", "glissement", "retrecissement", "television", "flou",
@@ -607,6 +614,23 @@ fn maj_cles_racine(contenu: &str, cles: &[(&str, String)]) -> String {
     resultat
 }
 
+/// Retire une clé de la zone racine (avant la première table), le reste du
+/// contenu étant conservé.
+fn retirer_cle_racine(contenu: &str, cle: &str) -> String {
+    let fin = if contenu.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut lignes: Vec<String> = contenu.lines().map(String::from).collect();
+    let structure = analyser(&lignes);
+    let limite = (0..lignes.len())
+        .position(|i| structure[i].is_some() && lignes[i].trim_start().starts_with('['))
+        .unwrap_or(lignes.len());
+    if let Some(i) = (0..limite).find(|&i| structure[i].is_some() && est_cle(&lignes[i], cle)) {
+        lignes.drain(i..=structure[i].unwrap_or(i));
+    }
+    let mut resultat = lignes.join(fin);
+    resultat.push_str(fin);
+    resultat
+}
+
 /// Pour chaque ligne : `Some(dernière ligne de l'instruction)` si la ligne
 /// COMMENCE une instruction (profondeur de crochets nulle, hors chaîne
 /// multi-lignes), `None` si c'est une ligne de continuation (tableau ou
@@ -800,7 +824,6 @@ fn chaine_toml(texte: &str) -> String {
 pub struct Parametres {
     pub opacite_defaut: u8,
     pub activer_au_demarrage: bool,
-    pub transparence_explorateur: bool,
     /// Nom de configuration de l'effet (`EffetAnimation::nom_config`).
     pub effet_fenetre: String,
     pub effet_ouverture: bool,
@@ -832,7 +855,6 @@ impl Parametres {
     pub fn appliquer_a(&self, mut base: Config) -> Config {
         base.opacite_defaut = self.opacite_defaut.clamp(10, 100);
         base.activer_au_demarrage = self.activer_au_demarrage;
-        base.transparence_explorateur = self.transparence_explorateur;
         base.effet_fenetre = self.effet_fenetre.clone();
         base.effet_ouverture = self.effet_ouverture;
         base.effet_fermeture = self.effet_fermeture;
@@ -861,7 +883,6 @@ fn maj_parametres(contenu: &str, p: &Parametres) -> String {
     let racine = [
         ("opacite_defaut", p.opacite_defaut.clamp(10, 100).to_string()),
         ("activer_au_demarrage", p.activer_au_demarrage.to_string()),
-        ("transparence_explorateur", p.transparence_explorateur.to_string()),
         ("effet_fenetre", chaine_toml(&p.effet_fenetre)),
         ("effet_ouverture", p.effet_ouverture.to_string()),
         ("effet_fermeture", p.effet_fermeture.to_string()),
@@ -938,6 +959,31 @@ pub fn enregistrer_parametres(p: &Parametres) -> Result<(), String> {
     ecrire_atomique(&chemin, &nouveau)?;
     logging::info("Paramètres enregistrés dans config.toml (fenêtre de paramètres).");
     Ok(())
+}
+
+/// Enregistre la seule clé `logiciels_transparents` (ajout ou retrait depuis
+/// la fenêtre de paramètres) : relecture du résultat puis écriture atomique.
+pub fn enregistrer_logiciels(liste: &[String]) -> Result<(), String> {
+    let chemin = chemin_config();
+    let contenu = if chemin.exists() {
+        fs::read_to_string(&chemin)
+            .map_err(|e| format!("Impossible de lire {} : {e}", chemin.display()))?
+    } else {
+        TOML_DEFAUT.to_string()
+    };
+    let valeurs: Vec<String> = liste.iter().map(|n| chaine_toml(n)).collect();
+    let nouveau = maj_cles_racine(
+        &contenu,
+        &[("logiciels_transparents", format!("[{}]", valeurs.join(", ")))],
+    );
+    // La liste fait désormais foi : l'ancienne clé la contredirait.
+    let nouveau = retirer_cle_racine(&nouveau, "transparence_explorateur");
+    toml::from_str::<Config>(&nouveau)
+        .map_err(|e| format!("{} est invalide : corrigez-le à la main ({e})", chemin.display()))?;
+    if let Some(dossier) = chemin.parent() {
+        let _ = fs::create_dir_all(dossier);
+    }
+    ecrire_atomique(&chemin, &nouveau)
 }
 
 /// Met à jour la seule clé `lancer_au_demarrage` (fonction pure).
@@ -1238,7 +1284,6 @@ mod tests {
         Parametres {
             opacite_defaut: 65,
             activer_au_demarrage: false,
-            transparence_explorateur: false,
             effet_fenetre: "balayage_pixels".to_string(),
             effet_ouverture: true,
             effet_fermeture: true,
@@ -1262,7 +1307,7 @@ mod tests {
 
     fn verifier_exemple(c: &Config) {
         assert_eq!(c.opacite_defaut, 65);
-        assert!(!c.activer_au_demarrage && !c.transparence_explorateur);
+        assert!(!c.activer_au_demarrage);
         assert_eq!(c.effet_fenetre, "balayage_pixels");
         assert!(c.effet_ouverture && c.effet_fermeture && c.jelly_actif);
         assert_eq!(c.jelly_puissance, 37);

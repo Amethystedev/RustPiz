@@ -9,8 +9,10 @@
 //!
 //! Sections (menu latéral, ordre conservé des anciens onglets) :
 //! - « Transparence » : interrupteur général (non persisté, appliqué
-//!   seulement s'il a été touché), transparence au démarrage, Explorateur
-//!   automatiquement transparent, opacité par défaut (10-100 %), effet DWM à
+//!   seulement s'il a été touché), transparence au démarrage, tableau
+//!   « Activer transparence dans » (module
+//!   `logiciels_ui` : ajout par clic sur la fenêtre, enregistré
+//!   immédiatement), opacité par défaut (10-100 %), effet DWM à
 //!   appliquer à la fenêtre sous le curseur 3 s après « Valider » (action
 //!   ponctuelle, aucune clé de configuration), trois raccourcis globaux saisis
 //!   par capture clavier ;
@@ -117,6 +119,7 @@
 
 mod a_propos;
 mod capture;
+mod carte;
 mod controles;
 mod defilement;
 mod dessin;
@@ -126,6 +129,7 @@ mod habillage;
 mod icones;
 mod ids;
 mod liste_effets;
+mod logiciels_ui;
 mod menu_lateral;
 mod mise_en_page;
 mod pages;
@@ -161,15 +165,15 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     AdjustWindowRectEx, CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect,
     GetCursorPos, GetDlgCtrlID, GetDlgItem, GetParent, GetSystemMetrics, IsChild,
-    IsDialogMessageW, IsWindow, IsWindowVisible, LoadCursorW, LoadIconW, RegisterClassW,
+    IsDialogMessageW, IsIconic, IsWindow, IsWindowVisible, LoadCursorW, LoadIconW, RegisterClassW,
     SendMessageW, SetForegroundWindow, ShowWindow, BN_CLICKED, BN_DOUBLECLICKED, CBN_CLOSEUP,
     CBN_DROPDOWN, CBN_SELCHANGE, DC_HASDEFID, DM_GETDEFID, IDC_ARROW, MSG, SM_CXSCREEN,
-    SM_CYSCREEN, SW_HIDE, SW_SHOW, WA_INACTIVE, WINDOW_EX_STYLE, WM_ACTIVATE, WM_CLOSE,
+    SM_CYSCREEN, SW_HIDE, SW_RESTORE, SW_SHOW, WA_INACTIVE, WINDOW_EX_STYLE, WM_ACTIVATE, WM_CLOSE,
     WM_COMMAND, WM_CREATE, WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX,
     WM_CTLCOLORSTATIC, WM_DESTROY, WM_DRAWITEM, WM_DROPFILES, WM_ERASEBKGND, WM_HSCROLL, WM_MEASUREITEM,
-    EN_CHANGE, EN_KILLFOCUS,
+    EN_CHANGE, EN_KILLFOCUS, LBN_KILLFOCUS, LBN_SETFOCUS,
     WM_KEYDOWN, WM_MOUSEWHEEL, WM_NCDESTROY, WM_NOTIFY, WM_PAINT, WM_SETFOCUS, WM_SETREDRAW,
-    WM_SETTINGCHANGE, WM_SYSKEYDOWN, WM_VSCROLL, WNDCLASSW, WS_CAPTION, WS_CLIPCHILDREN,
+    WM_SETTINGCHANGE, WM_SYSKEYDOWN, WM_TIMER, WM_VSCROLL, WNDCLASSW, WS_CAPTION, WS_CLIPCHILDREN,
     WS_OVERLAPPED, WS_SYSMENU,
 };
 
@@ -214,7 +218,7 @@ thread_local! {
     static DISPOSITION: Cell<Option<Disposition>> = const { Cell::new(None) };
     /// Cadres des champs de `ids::CADRES_PEINTS` (raccourcis, code
     /// hexadécimal ; coordonnées clientes), peints par la fenêtre.
-    static CADRES: Cell<[Rect; 4]> = const { Cell::new([Rect::new(0, 0, 0, 0); 4]) };
+    static CADRES: Cell<[Rect; 5]> = const { Cell::new([Rect::new(0, 0, 0, 0); 5]) };
     /// Éléments des pages, calculés avant `CreateWindowExW` et consommés par
     /// `WM_CREATE`.
     static PLAN: RefCell<Vec<Element>> = const { RefCell::new(Vec::new()) };
@@ -264,6 +268,10 @@ pub fn ouvrir() {
     let existant = FENETRE.with(|c| c.get());
     if existant != 0 {
         unsafe {
+            // Réduite pendant l'ajout d'un logiciel : la rétablir.
+            if IsIconic(hwnd_de(existant)).as_bool() {
+                let _ = ShowWindow(hwnd_de(existant), SW_RESTORE);
+            }
             let _ = SetForegroundWindow(hwnd_de(existant));
         }
         return;
@@ -472,7 +480,7 @@ unsafe fn liberer_etat() {
             p.clear();
         }
     });
-    CADRES.with(|c| c.set([Rect::default(); 4]));
+    CADRES.with(|c| c.set([Rect::default(); 5]));
     ZONE_TRAVAIL.with(|z| z.set(Rect::default()));
     menu_lateral::reinitialiser();
     vue_page::reinitialiser();
@@ -684,6 +692,10 @@ unsafe extern "system" fn procedure_parametres(
             }
             LRESULT(0)
         }
+        WM_TIMER if wparam.0 == logiciels_ui::MINUTEUR_CAPTURE => {
+            logiciels_ui::sur_minuteur(hwnd);
+            LRESULT(0)
+        }
         WM_VSCROLL => {
             // Barre de défilement de la page (écran trop bas).
             let barre = HWND(lparam.0 as *mut core::ffi::c_void);
@@ -764,9 +776,16 @@ unsafe extern "system" fn procedure_parametres(
                 }
                 // Sélecteur de couleur (v0.8.3).
                 _ if BOUTONS_ACCENT.contains(&id) && clic => selecteur::commande(hwnd, id),
+                // Tableau des logiciels transparents.
+                ID_BT_AJOUTER_LOGICIEL if clic => logiciels_ui::ajouter(hwnd),
+                ID_BT_RETIRER_LOGICIEL if clic => logiciels_ui::retirer(hwnd),
                 // Effets perso (v0.9.0).
                 ID_BT_IMPORTER_EFFET if clic => effets_perso::importer_par_dialogue(hwnd),
                 ID_BT_SUPPRIMER_EFFET if clic => effets_perso::supprimer_selection(hwnd),
+                // Cadre du tableau en accent tant qu'il a le focus.
+                ID_LISTE_LOGICIELS if matches!(code, LBN_SETFOCUS | LBN_KILLFOCUS) => {
+                    invalider_cadre(source)
+                }
                 ID_ED_HEX if code == EN_CHANGE => selecteur::hex_modifie(hwnd),
                 ID_ED_HEX if code == EN_KILLFOCUS => selecteur::hex_quitte(hwnd),
                 _ if LISTES.contains(&id)
@@ -931,6 +950,7 @@ unsafe extern "system" fn procedure_parametres(
             FENETRE.with(|c| c.set(0));
             // Test non enregistré : retour aux réglages du fichier (avant la
             // reprise des raccourcis, qui utilise la configuration en mémoire).
+            logiciels_ui::reinitialiser();
             annuler_test();
             // Fermeture sans enregistrer (ou après une capture abandonnée) :
             // les raccourcis globaux suspendus sont rétablis. Sans effet

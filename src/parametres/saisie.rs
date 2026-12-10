@@ -136,7 +136,6 @@ pub(super) unsafe fn lire_saisie(hwnd: HWND) -> Option<Saisie> {
     let parametres = Parametres {
         opacite_defaut: position_curseur(hwnd, ID_TB_OPACITE).unwrap_or(80).clamp(10, 100) as u8,
         activer_au_demarrage: interrupteur_actif(hwnd, ID_SW_DEMARRAGE),
-        transparence_explorateur: interrupteur_actif(hwnd, ID_SW_EXPLORATEUR),
         effet_fenetre,
         effet_ouverture: interrupteur_actif(hwnd, ID_SW_OUVERTURE),
         effet_fermeture: interrupteur_actif(hwnd, ID_SW_FERMETURE),

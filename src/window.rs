@@ -12,7 +12,8 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
-use windows::Win32::Foundation::{CloseHandle, COLORREF, HWND, POINT, RECT};
+use windows::core::BOOL;
+use windows::Win32::Foundation::{CloseHandle, COLORREF, HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MonitorFromWindow, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
@@ -21,7 +22,7 @@ use windows::Win32::System::Threading::{
     PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetAncestor, GetClassNameW, GetCursorPos, GetLayeredWindowAttributes, GetWindowLongPtrW, GetWindowRect,
+    EnumChildWindows, GetAncestor, GetClassNameW, GetWindow, GW_OWNER, LWA_COLORKEY, GetCursorPos, GetLayeredWindowAttributes, GetWindowLongPtrW, GetWindowRect,
     GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
     SetLayeredWindowAttributes, SetWindowLongPtrW, WindowFromPoint, GA_ROOT, GWL_EXSTYLE,
     LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, GWL_STYLE, WS_CAPTION, WS_EX_LAYERED,
@@ -32,6 +33,7 @@ use crate::config::{Config, Raccourcis};
 use crate::dwm::{self, EffetDwm};
 use crate::explorer;
 use crate::logging;
+use crate::logiciels;
 use crate::profils;
 
 /// Opacité minimale autorisée (en %) pour éviter les fenêtres invisibles.
@@ -53,6 +55,8 @@ struct FenetreModifiee {
     backdrop_origine: Option<i32>,
     /// Vrai si le « verre » complet (marges -1) a été appliqué.
     verre_applique: bool,
+    /// Logiciel de la liste qui a valu la transparence à cette fenêtre.
+    logiciel: Option<String>,
 }
 
 /// État global de l'application (un seul thread : la boucle de messages).
@@ -174,6 +178,122 @@ unsafe fn nom_processus(hwnd: HWND) -> Option<String> {
     resultat.ok()?;
     let chemin = String::from_utf16_lossy(&tampon[..longueur as usize]);
     chemin.rsplit('\\').next().map(|nom| nom.to_lowercase())
+}
+
+/// Rappel `EnumChildWindows` : premier contenu d'application du Store.
+unsafe extern "system" fn chercher_contenu(enfant: HWND, lparam: LPARAM) -> BOOL {
+    if nom_classe(enfant) == "Windows.UI.Core.CoreWindow" {
+        *(lparam.0 as *mut isize) = enfant.0 as isize;
+        return false.into();
+    }
+    true.into()
+}
+
+/// Exécutable (en minuscules) du logiciel qui affiche la fenêtre. Pour une
+/// application du Store, hébergée par `ApplicationFrameHost.exe`, c'est le
+/// processus de son contenu.
+pub fn nom_logiciel(hwnd: HWND) -> Option<String> {
+    unsafe {
+        let nom = nom_processus(hwnd)?;
+        if nom != "applicationframehost.exe" {
+            return Some(nom);
+        }
+        let mut contenu = 0isize;
+        let _ = EnumChildWindows(
+            Some(hwnd),
+            Some(chercher_contenu),
+            LPARAM(&mut contenu as *mut isize as isize),
+        );
+        if contenu == 0 {
+            return None;
+        }
+        nom_processus(HWND(contenu as *mut core::ffi::c_void))
+    }
+}
+
+/// Logiciel de la liste à rendre transparent pour cette fenêtre, s'il y en a.
+unsafe fn logiciel_vise(hwnd: HWND, classe: &str, liste: &[String]) -> Option<String> {
+    if liste.is_empty() {
+        return None;
+    }
+    let exstyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+    let nom = nom_logiciel(hwnd).filter(|n| logiciels::contient(liste, n))?;
+    // Explorateurs de fichiers : leur critère propre.
+    if logiciels::PAR_DEFAUT.contains(&nom.as_str()) {
+        return explorer::regle_integree(&nom, classe, exstyle).map(|_| nom);
+    }
+    let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
+    let proprietaire = GetWindow(hwnd, GW_OWNER).is_ok_and(|h| !h.0.is_null());
+    if !explorer::fenetre_de_logiciel(classe, style, exstyle, proprietaire) {
+        return None;
+    }
+    // Fenêtre déjà layered à transparence par pixel ou par clé de couleur :
+    // modifier son opacité abîmerait son affichage.
+    if exstyle & WS_EX_LAYERED.0 != 0 {
+        let mut drapeaux = LAYERED_WINDOW_ATTRIBUTES_FLAGS(0);
+        if GetLayeredWindowAttributes(hwnd, None, None, Some(&mut drapeaux)).is_err()
+            || drapeaux.0 & LWA_COLORKEY.0 != 0
+        {
+            return None;
+        }
+    }
+    Some(nom)
+}
+
+/// Restaure les fenêtres dont le logiciel a quitté la liste, et les rend à
+/// nouveau évaluables par les règles automatiques.
+fn restaurer_retires(etat: &mut EtatApp, liste: &[String]) {
+    let retirees: Vec<isize> = etat
+        .fenetres
+        .iter()
+        .filter(|(_, f)| f.logiciel.as_ref().is_some_and(|n| !logiciels::contient(liste, n)))
+        .map(|(cle, _)| *cle)
+        .collect();
+    for cle in retirees {
+        if let Some(modifiee) = etat.fenetres.remove(&cle) {
+            unsafe { restaurer_interne(HWND(cle as *mut core::ffi::c_void), &modifiee) };
+        }
+        etat.traitees.remove(&cle);
+    }
+}
+
+/// Remplace la liste des logiciels transparents (ajout ou retrait depuis la
+/// fenêtre de paramètres). L'appelant relance ensuite un scan.
+pub fn definir_logiciels(liste: Vec<String>) {
+    avec_etat(|etat| {
+        restaurer_retires(etat, &liste);
+        etat.traitees.clear();
+        etat.config.logiciels_transparents = liste;
+    });
+}
+
+/// Fenêtre que l'ajout d'un logiciel doit ignorer : classe ou processus du
+/// système (bureau, barre des tâches, menu Démarrer...).
+pub fn est_exclue_pour_ajout(hwnd: HWND) -> bool {
+    let (classes, processus) = ETAT.with(|e| {
+        e.borrow().as_ref().map_or_else(Default::default, |e| {
+            (e.config.exclusions_classes.clone(), e.config.exclusions_processus.clone())
+        })
+    });
+    unsafe {
+        explorer::classe_est_exclue(&nom_classe(hwnd), &classes)
+            || nom_processus(hwnd).is_some_and(|p| explorer::processus_est_exclu(&p, &processus))
+    }
+}
+
+/// Vrai pour une fenêtre de fichiers de l'Explorateur.
+pub fn est_fenetre_explorateur(hwnd: HWND) -> bool {
+    matches!(unsafe { nom_classe(hwnd) }.as_str(), "CabinetWClass" | "ExploreWClass")
+}
+
+/// Vrai si RustPiz a modifié cette fenêtre.
+pub fn est_modifiee(hwnd: HWND) -> bool {
+    ETAT.with(|e| e.borrow().as_ref().is_some_and(|e| e.fenetres.contains_key(&(hwnd.0 as isize))))
+}
+
+/// Opacité de base courante, en %.
+pub fn opacite_courante() -> u8 {
+    ETAT.with(|e| e.borrow().as_ref().map_or(100, |e| e.opacite))
 }
 
 /// Informations d'identification d'une fenêtre : (processus, classe, titre).
@@ -299,6 +419,7 @@ fn obtenir_ou_creer_entree<'a>(
             alpha_origine: None,
             backdrop_origine: None,
             verre_applique: false,
+            logiciel: None,
         }
     })
 }
@@ -691,27 +812,17 @@ fn appliquer_profil_interne(etat: &mut EtatApp, hwnd: HWND) -> IssueProfil {
                 }
             }
             applique = true;
-        } else if let Some(regle) = etat
-            .config
-            .transparence_explorateur
-            .then(|| {
-                let exstyle = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } as u32;
-                explorer::regle_integree(&processus, &classe, exstyle)
-            })
-            .flatten()
+        } else if let Some(nom) =
+            unsafe { logiciel_vise(hwnd, &classe, &etat.config.logiciels_transparents) }
         {
-            // Règle intégrée : les fenêtres de l'Explorateur et d'Arke sont
-            // rendues transparentes avec l'opacité de base (priorité moindre
-            // que les profils utilisateur).
             let opacite = etat.opacite;
             if opacite < 100 {
-                logging::info(&format!(
-                    "{} détecté ({classe}) : transparence automatique \
-                     appliquée ({opacite} %) à {hwnd:?}.",
-                    regle.nom()
-                ));
+                logging::info(&format!("{nom} est dans la liste : transparence {opacite} %."));
                 appliquer_interne(etat, hwnd, opacite);
-                applique = true;
+                if let Some(f) = etat.fenetres.get_mut(&(hwnd.0 as isize)) {
+                    f.logiciel = Some(nom);
+                    applique = true;
+                }
             }
         }
     }
@@ -788,6 +899,7 @@ pub fn remplacer_config(config: Config) {
     avec_etat(|etat| {
         let opacite = config.opacite_defaut;
         etat.opacite = opacite;
+        restaurer_retires(etat, &config.logiciels_transparents);
         etat.traitees.clear(); // re-évalue les profils au prochain scan
         etat.config = config;
     });

@@ -87,23 +87,13 @@ const EXSTYLE_APPWINDOW: u32 = 0x0004_0000;
 const EXSTYLE_NOACTIVATE: u32 = 0x0800_0000;
 
 /// Explorateur de fichiers visé par la règle intégrée de transparence
-/// (option `transparence_explorateur`).
+/// (entrées `explorer.exe` et `arke.exe` de `logiciels_transparents`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RegleIntegree {
     /// Explorateur Windows.
     Explorateur,
     /// Arke, explorateur de fichiers tiers (`arke.exe`).
     Arke,
-}
-
-impl RegleIntegree {
-    /// Nom affiché dans le journal.
-    pub fn nom(self) -> &'static str {
-        match self {
-            Self::Explorateur => "Explorateur",
-            Self::Arke => "Arke",
-        }
-    }
 }
 
 /// Règle intégrée applicable à une fenêtre, d'après le nom de son processus
@@ -130,6 +120,33 @@ pub fn regle_integree(processus: &str, classe: &str, exstyle: u32) -> Option<Reg
     }
 }
 
+/// Bit `WS_POPUP`.
+const STYLE_POPUP: u32 = 0x8000_0000;
+/// Bit `WS_CAPTION` (barre de titre : deux bits).
+const STYLE_CAPTION: u32 = 0x00C0_0000;
+/// Bit `WS_THICKFRAME` (cadre redimensionnable).
+const STYLE_THICKFRAME: u32 = 0x0004_0000;
+
+/// Vrai pour une fenêtre « normale » d'un logiciel de la liste : ni menu, ni
+/// infobulle, ni popup, ni boîte de dialogue appartenant à une autre fenêtre.
+pub fn fenetre_de_logiciel(classe: &str, style: u32, exstyle: u32, a_proprietaire: bool) -> bool {
+    if exstyle & (EXSTYLE_TOOLWINDOW | EXSTYLE_NOACTIVATE) != 0
+        || classe == "#32768"
+        || classe.eq_ignore_ascii_case("tooltips_class32")
+    {
+        return false;
+    }
+    if exstyle & EXSTYLE_APPWINDOW != 0 {
+        return true;
+    }
+    if a_proprietaire {
+        return false;
+    }
+    style & STYLE_POPUP == 0
+        || style & STYLE_CAPTION == STYLE_CAPTION
+        || style & STYLE_THICKFRAME != 0
+}
+
 /// Indique si une fenêtre est actuellement transparente par nos soins (pour
 /// les raccourcis). `layered_ajoute` seul ne suffit pas : une fenêtre peut
 /// être déjà layered (laissée ainsi par une animation ou le Jelly). Une
@@ -152,6 +169,19 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn fenetres_des_logiciels_de_la_liste() {
+        // Fenêtre ordinaire, application sans cadre (redimensionnable).
+        assert!(fenetre_de_logiciel("Notepad", STYLE_CAPTION, 0, false));
+        assert!(fenetre_de_logiciel("Chrome_WidgetWin_1", STYLE_POPUP | STYLE_THICKFRAME, 0, false));
+        assert!(fenetre_de_logiciel("x", STYLE_POPUP, EXSTYLE_APPWINDOW, true));
+        // Menus, infobulles, popups nus, dialogues possédés.
+        assert!(!fenetre_de_logiciel("#32768", STYLE_CAPTION, 0, false));
+        assert!(!fenetre_de_logiciel("x", STYLE_CAPTION, EXSTYLE_TOOLWINDOW, false));
+        assert!(!fenetre_de_logiciel("x", STYLE_POPUP, 0, false));
+        assert!(!fenetre_de_logiciel("#32770", STYLE_CAPTION, 0, true));
+    }
 
     /// Style des fenêtres normales d'Arke (APPWINDOW | NOREDIRECTIONBITMAP).
     const ARKE_NORMALE: u32 = EXSTYLE_APPWINDOW | 0x0020_0000;

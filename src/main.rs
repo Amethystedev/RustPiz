@@ -24,6 +24,7 @@ mod explorer;
 mod hotkey;
 mod installation;
 mod logging;
+mod logiciels;
 mod logging_dates;
 mod maj;
 mod parametres;

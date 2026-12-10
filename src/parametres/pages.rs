@@ -21,7 +21,7 @@ use windows::Win32::UI::Shell::SetWindowSubclass;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, GetDlgItem, GetWindowLongPtrW, GetWindowRect, SendMessageW,
     SetWindowLongPtrW, SetWindowPos, BS_OWNERDRAW, CBS_DROPDOWNLIST, CBS_HASSTRINGS,
-    CBS_OWNERDRAWFIXED, CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, CB_SETITEMHEIGHT,
+    CBS_OWNERDRAWFIXED, LBS_NOINTEGRALHEIGHT, LBS_NOTIFY, LB_SETITEMHEIGHT, CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, CB_SETITEMHEIGHT,
     ES_AUTOHSCROLL, ES_CENTER, ES_READONLY, ES_UPPERCASE, GWLP_USERDATA, HMENU, SBS_VERT, SWP_NOACTIVATE,
     SWP_NOSIZE, SWP_NOZORDER, WINDOW_EX_STYLE, WINDOW_STYLE, WM_SETFONT, WM_SETTEXT, WS_CHILD,
     WS_GROUP, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
@@ -39,6 +39,7 @@ use super::disposition::{
 };
 use super::ids::*;
 use super::liste_effets::{self, EntreeEffet};
+use super::logiciels_ui;
 use super::mise_en_page::{hauteur_rangee, zone_saisie, Element, Genre};
 use super::{large, CADRES, ENTREES_EFFETS, RACCOURCIS};
 use crate::animations::{self, perso, EffetAnimation, Moteur};
@@ -254,6 +255,20 @@ unsafe fn champ_raccourci(parent: HWND, texte: &str, cadre: Rect, id: i32) {
     }
 }
 
+/// Tableau des logiciels : liste SANS bord, à l'intérieur du cadre `cadre`
+/// peint par la fenêtre.
+unsafe fn tableau_logiciels(parent: HWND, cadre: Rect, liste_noms: &[String], id: i32) {
+    let zone = Rect::new(cadre.gauche + px(3), cadre.haut + px(3), cadre.droite - px(3), cadre.bas - px(3));
+    let style = (LBS_NOTIFY | LBS_NOINTEGRALHEIGHT) as u32 | WS_VSCROLL.0 | FOCUSABLE;
+    let h = creer(parent, w!("LISTBOX"), "", style, 0, zone, id);
+    memoriser_cadre(id, cadre);
+    if h.0.is_null() {
+        return;
+    }
+    let _ = SendMessageW(h, LB_SETITEMHEIGHT, Some(WPARAM(0)), Some(LPARAM((polices().ligne + px(4)) as isize)));
+    logiciels_ui::remplir(parent, liste_noms);
+}
+
 /// Lit la position d'un curseur.
 pub(super) unsafe fn position_curseur(parent: HWND, id: i32) -> Option<i32> {
     let h = GetDlgItem(Some(parent), id).ok()?;
@@ -387,7 +402,6 @@ fn bascule_initiale(id: i32, cfg: &Config) -> bool {
         // Interrupteur général : état courant (non persisté).
         ID_SW_ACTIF => window::est_actif(),
         ID_SW_DEMARRAGE => cfg.activer_au_demarrage,
-        ID_SW_EXPLORATEUR => cfg.transparence_explorateur,
         ID_SW_JELLY => cfg.jelly_actif,
         ID_SW_OUVERTURE => cfg.effet_ouverture,
         ID_SW_FERMETURE => cfg.effet_fermeture,
@@ -505,6 +519,9 @@ unsafe fn creer_element(hwnd: HWND, e: &Element, cfg: &Config, raccourcis: &[Str
             creer(hwnd, selecteur::CLASSE, "", 0, 0, e.rect, e.id);
         }
         Genre::ChampHex => champ_hex(hwnd, e.rect, e.id),
+        Genre::ListeLogiciels => {
+            tableau_logiciels(hwnd, e.rect, &cfg.logiciels_transparents, e.id);
+        }
         Genre::Bouton => {
             let h = creer(hwnd, w!("BUTTON"), &e.texte, BS_OWNERDRAW as u32 | FOCUSABLE, 0, e.rect, e.id);
             sous_classer_bouton(h);
