@@ -118,6 +118,8 @@ pub const TEXTE_NOTE_EFFETS_PERSO: &str =
 pub const TEXTE_NOTE_LANCER: &str =
     "Si cette case est cochée, RustPiz démarrera automatiquement au démarrage de Windows. Sinon, \
      il faudra le lancer manuellement pour profiter de ses avantages.";
+/// Lien qui ouvre le journal des modifications (« À propos », v0.11.0).
+pub const TEXTE_LIEN_JOURNAL: &str = "Journal des modifications";
 /// Libellé du chemin de l'exécutable (« À propos », v0.7.1).
 pub const TEXTE_LBL_CHEMIN: &str = "Emplacement de l'exécutable";
 /// Lien qui copie ce chemin dans le presse-papiers.
@@ -669,6 +671,9 @@ pub fn elements(
             let r = Rect::new(page.gauche, p.y, page.droite, p.y + g.hauteur);
             p.pousser(ID_APROPOS, Genre::APropos, "", r);
             p.y = r.bas;
+            // Journal des modifications, juste sous le copyright.
+            p.espace(8);
+            p.lien_gauche(ID_LIEN_JOURNAL, TEXTE_LIEN_JOURNAL);
             // Emplacement de l'exécutable : chemin complet sur autant de
             // lignes que nécessaire, puis « Copier le chemin ».
             p.espace(16);
@@ -982,7 +987,28 @@ mod tests {
         let d = disposition(&m, "");
         let els = elements(Section::APropos, d.page, 120, &m, &ctx(""), d.densite);
         let liens: Vec<&Element> = els.iter().filter(|e| e.genre == Genre::Lien).collect();
-        assert_eq!(liens.len(), 3);
+        assert_eq!(liens.len(), 4);
+        // Journal des modifications en premier : sous la ligne Copyright
+        // (dans l'en-tête), avant le libellé du chemin, sans chevauchement.
+        let journal = liens[0];
+        assert_eq!((journal.id, journal.texte.as_str()), (ID_LIEN_JOURNAL, TEXTE_LIEN_JOURNAL));
+        assert_eq!(journal.rect.gauche, d.page.gauche);
+        let entete = els.iter().find(|e| e.id == ID_APROPOS).expect("en-tête");
+        let version = texte_version(env!("CARGO_PKG_VERSION"));
+        let g = geometrie_a_propos(
+            d.page.largeur(),
+            120,
+            m.ligne(),
+            m.ligne_grande(),
+            m.largeur_grande("RustPiz"),
+            m.largeur(&version),
+        );
+        assert!(journal.rect.haut >= entete.rect.haut + g.lignes[1].bas);
+        assert!(journal.rect.haut >= entete.rect.bas);
+        let libelle = els.iter().find(|e| e.id == ID_LBL_CHEMIN).expect("libellé");
+        assert!(journal.rect.bas <= libelle.rect.haut);
+        assert!(els.iter().filter(|e| e.id != journal.id).all(|e| !e.rect.intersecte(&journal.rect)));
+        let liens = &liens[1..];
         // « Copier le chemin » d'abord (tabulation), aligné à gauche sous le chemin.
         assert_eq!((liens[0].id, liens[0].texte.as_str()), (ID_LIEN_COPIER, TEXTE_LIEN_COPIER));
         assert_eq!(liens[0].rect.gauche, d.page.gauche);

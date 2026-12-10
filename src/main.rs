@@ -17,6 +17,7 @@ mod accent;
 mod animations;
 mod apparence;
 mod barre;
+mod changelog;
 mod compat;
 mod config;
 mod dwm;

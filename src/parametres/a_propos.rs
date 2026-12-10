@@ -16,9 +16,20 @@
 //! chemin de l'exécutable en cours dans le presse-papiers
 //! (`CF_UNICODETEXT`) ; « Chemin copié. » ou l'échec dans la ligne de
 //! message. [`lien_de`] reste réservé aux URL.
+//!
+//! « Journal des modifications » (v0.11.0) : même contrôle ; le
+//! `CHANGELOG.md` embarqué (`crate::changelog`) est écrit dans le dossier de
+//! données puis ouvert par l'application des fichiers `.txt`
+//! (`ShellExecuteExW` avec `SEE_MASK_CLASSNAME`), le `.md` pouvant n'avoir
+//! aucune association ou être associé à un navigateur. Cette voie gère le
+//! Bloc-notes empaqueté de Windows 11, pour lequel il n'y a pas toujours de
+//! chemin d'exécutable à interroger (`AssocQueryStringW`). Repli : le
+//! `notepad.exe` du dossier système, par chemin complet. Pas de « runas » :
+//! l'éditeur hérite en principe du niveau de RustPiz (administrateur compris).
 
 use std::cell::Cell;
-
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
+use std::path::{Path, PathBuf};
 
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{
@@ -36,13 +47,16 @@ use windows::Win32::System::DataExchange::{
 };
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::System::Ole::CF_UNICODETEXT;
-use windows::Win32::System::SystemInformation::GetTickCount64;
+use windows::Win32::System::SystemInformation::{GetSystemDirectoryW, GetTickCount64};
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetCapture, GetDoubleClickTime, GetFocus, ReleaseCapture, SetCapture, SetFocus,
     TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_RETURN, VK_SPACE,
 };
-use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::Shell::{
+    ShellExecuteExW, ShellExecuteW, SEE_MASK_CLASSNAME, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC,
+    SHELLEXECUTEINFOW,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     DefWindowProcW, GetClientRect, GetDlgCtrlID, GetParent, GetWindowLongPtrW, LoadCursorW,
     RegisterClassW, SetCursor, SetWindowLongPtrW, DLGC_WANTMESSAGE, GWLP_USERDATA, HTCLIENT,
@@ -57,7 +71,7 @@ use super::dessin::{
     remplir, texte_fenetre, Dib, CENTRE, UNE_LIGNE,
 };
 use super::icones::dessiner_logo;
-use super::ids::{ID_LIEN_COPIER, ID_LIEN_GITHUB, ID_LIEN_LICENCE};
+use super::ids::{ID_LIEN_COPIER, ID_LIEN_GITHUB, ID_LIEN_JOURNAL, ID_LIEN_LICENCE};
 use super::mise_en_page::{geometrie_a_propos, texte_version, LIGNES_A_PROPOS};
 use super::sections::{ouverture_permise, Lien};
 use super::vectoriel::CouleurA;
@@ -214,54 +228,154 @@ unsafe fn copier_chemin(hwnd: HWND) {
     }
 }
 
-/// Action du lien `hwnd` : copie du chemin, ou ouverture de l'URL.
+/// Action du lien `hwnd` : copie du chemin, journal des modifications, ou
+/// ouverture de l'URL.
 unsafe fn activer(hwnd: HWND) {
-    if GetDlgCtrlID(hwnd) == ID_LIEN_COPIER {
-        copier_chemin(hwnd);
-    } else {
-        ouvrir(hwnd);
+    match GetDlgCtrlID(hwnd) {
+        ID_LIEN_COPIER => copier_chemin(hwnd),
+        ID_LIEN_JOURNAL => ouvrir_journal(hwnd),
+        _ => ouvrir(hwnd),
     }
 }
 
-/// Ouvre le lien `hwnd` dans le navigateur par défaut (URL constante).
-/// Anti-rebond : ignoré pendant le délai de double-clic qui suit une
-/// ouverture, et pendant une ouverture en cours (réentrance).
-unsafe fn ouvrir(hwnd: HWND) {
-    let Some(lien) = lien_de(GetDlgCtrlID(hwnd)) else { return };
+/// Anti-rebond : faux pendant le délai de double-clic qui suit une ouverture,
+/// et pendant une ouverture en cours (réentrance). Vrai : ouverture réservée,
+/// à libérer en remettant `OUVERTURE_EN_COURS` à faux.
+unsafe fn reserver_ouverture() -> bool {
     let maintenant = GetTickCount64();
     let delai = u64::from(GetDoubleClickTime().max(300));
     if OUVERTURE_EN_COURS.with(|c| c.get())
         || !ouverture_permise(maintenant, DERNIERE_OUVERTURE.with(|d| d.get()), delai)
     {
-        return;
+        return false;
     }
     // Instant noté AVANT l'appel (qui peut traiter d'autres messages).
     DERNIERE_OUVERTURE.with(|d| d.set(Some(maintenant)));
     OUVERTURE_EN_COURS.with(|c| c.set(true));
-    let url: Vec<u16> = lien.url().encode_utf16().chain(std::iter::once(0)).collect();
-    let parent = GetParent(hwnd).ok();
-    // COM en STA autour de ShellExecuteW (recommandé : certaines extensions
-    // du Shell l'exigent). S_OK / S_FALSE : appel équilibré par
-    // CoUninitialize (le fil revient à son état antérieur : le
-    // `RoInitialize` STA ultérieur des animations n'est pas affecté ; s'il a
-    // déjà eu lieu, S_FALSE ne fait qu'incrémenter puis décrémenter le
-    // compteur). RPC_E_CHANGED_MODE (fil déjà en MTA) : toléré, rien à
-    // libérer.
+    true
+}
+
+/// Exécute `appel` avec COM initialisé en STA (recommandé autour de
+/// `ShellExecuteW` : certaines extensions du Shell l'exigent). S_OK /
+/// S_FALSE : appel équilibré par CoUninitialize (le fil revient à son état
+/// antérieur : le `RoInitialize` STA ultérieur des animations n'est pas
+/// affecté ; s'il a déjà eu lieu, S_FALSE ne fait qu'incrémenter puis
+/// décrémenter le compteur). RPC_E_CHANGED_MODE (fil déjà en MTA) : toléré,
+/// rien à libérer.
+unsafe fn avec_com<T>(appel: impl FnOnce() -> T) -> T {
     let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     if com.is_err() && com != RPC_E_CHANGED_MODE {
         logging::avertir(&format!("Paramètres : CoInitializeEx a échoué ({:#010x}).", com.0 as u32));
     }
-    let resultat = ShellExecuteW(
-        parent,
-        w!("open"),
-        PCWSTR(url.as_ptr()),
-        PCWSTR::null(),
-        PCWSTR::null(),
-        SW_SHOWNORMAL,
-    );
+    let resultat = appel();
     if com.is_ok() {
         CoUninitialize();
     }
+    resultat
+}
+
+fn utf16_nul(unites: impl Iterator<Item = u16>) -> Vec<u16> {
+    unites.chain(std::iter::once(0)).collect()
+}
+
+/// Dossier système (`System32`), jamais déduit du dossier courant.
+unsafe fn dossier_systeme() -> Option<PathBuf> {
+    let mut tampon = [0u16; 260];
+    let n = GetSystemDirectoryW(Some(&mut tampon)) as usize;
+    (n > 0 && n < tampon.len())
+        .then(|| PathBuf::from(std::ffi::OsString::from_wide(&tampon[..n])))
+}
+
+/// Ouvre `chemin` avec l'éditeur de texte : application de la classe `.txt`,
+/// puis, en cas d'échec, Bloc-notes du dossier système.
+unsafe fn ouvrir_dans_editeur(parent: Option<HWND>, chemin: &Path) -> Result<(), String> {
+    let fichier = utf16_nul(chemin.as_os_str().encode_wide());
+    let systeme = dossier_systeme();
+    let repertoire = systeme.as_ref().map(|d| utf16_nul(d.as_os_str().encode_wide()));
+    let repertoire = repertoire.as_ref().map_or(PCWSTR::null(), |d| PCWSTR(d.as_ptr()));
+    // NOASYNC : l'activation doit être terminée avant CoUninitialize.
+    // NO_UI : pas de boîte système, l'échec est traité ici.
+    let base = SHELLEXECUTEINFOW {
+        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+        hwnd: parent.unwrap_or_default(),
+        lpDirectory: repertoire,
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    let mut classe = base;
+    classe.fMask |= SEE_MASK_CLASSNAME;
+    classe.lpClass = w!(".txt");
+    classe.lpVerb = w!("open");
+    classe.lpFile = PCWSTR(fichier.as_ptr());
+    let Err(erreur_classe) = ShellExecuteExW(&mut classe) else { return Ok(()) };
+    logging::avertir(&format!(
+        "Paramètres : application des fichiers .txt indisponible ({erreur_classe}) ; essai du Bloc-notes."
+    ));
+    let Some(systeme) = systeme else {
+        return Err("dossier système introuvable".to_string());
+    };
+    let bloc_notes = utf16_nul(systeme.join("notepad.exe").as_os_str().encode_wide());
+    let unites: Vec<u16> = chemin.as_os_str().encode_wide().collect();
+    let arguments = utf16_nul(crate::changelog::entre_guillemets(&unites).into_iter());
+    let mut repli = base;
+    repli.lpFile = PCWSTR(bloc_notes.as_ptr());
+    repli.lpParameters = PCWSTR(arguments.as_ptr());
+    ShellExecuteExW(&mut repli).map_err(|e| format!("Bloc-notes : {e}"))
+}
+
+/// « Journal des modifications » : écrit le fichier puis l'ouvre. Rien n'est
+/// ouvert si l'écriture échoue.
+unsafe fn ouvrir_journal(hwnd: HWND) {
+    if !reserver_ouverture() {
+        return;
+    }
+    let parent = GetParent(hwnd).ok();
+    let contenu = crate::changelog::vers_crlf(crate::changelog::CONTENU);
+    let echec = match crate::changelog::ecrire(&crate::config::chemin_dossier(), &contenu) {
+        Err(e) => {
+            logging::erreur(&format!("Paramètres : journal des modifications non écrit ({e})."));
+            Some("Impossible d'écrire le journal des modifications (détails dans journal.log).")
+        }
+        Ok(chemin) => match avec_com(|| ouvrir_dans_editeur(parent, &chemin)) {
+            Err(e) => {
+                logging::erreur(&format!(
+                    "Paramètres : ouverture de {} impossible ({e}).",
+                    chemin.display()
+                ));
+                Some("Impossible d'ouvrir le journal des modifications (détails dans journal.log).")
+            }
+            Ok(()) => {
+                logging::info("Paramètres : journal des modifications ouvert.");
+                None
+            }
+        },
+    };
+    OUVERTURE_EN_COURS.with(|c| c.set(false));
+    if let (Some(parent), Some(texte)) = (parent, echec) {
+        super::pages::message(parent, texte);
+    }
+}
+
+/// Ouvre le lien `hwnd` dans le navigateur par défaut (URL constante),
+/// avec anti-rebond ([`reserver_ouverture`]).
+unsafe fn ouvrir(hwnd: HWND) {
+    let Some(lien) = lien_de(GetDlgCtrlID(hwnd)) else { return };
+    if !reserver_ouverture() {
+        return;
+    }
+    let url: Vec<u16> = utf16_nul(lien.url().encode_utf16());
+    let parent = GetParent(hwnd).ok();
+    let resultat = avec_com(|| {
+        ShellExecuteW(
+            parent,
+            w!("open"),
+            PCWSTR(url.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    });
     OUVERTURE_EN_COURS.with(|c| c.set(false));
     let code = resultat.0 as isize;
     if code <= 32 {

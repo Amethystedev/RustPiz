@@ -10,7 +10,8 @@
 > [logiciels transparents](#logiciels-transparents), avec l'Explorateur par
 > défaut) et **RustPiz Studio** ont
 > été essayés sous Windows 11 et validés. La mise à jour automatique est elle
-> aussi validée. Elle est publiée dans les
+> aussi validée. La dernière version, la v0.11.0, ajoute le
+> [journal des modifications](CHANGELOG.md) et est publiée dans les
 > [releases](https://github.com/Amethystedev/RustPiz/releases/latest).
 
 **RustPiz** (contraction de *Rust* et *Compiz*) est une application Windows native
@@ -660,7 +661,9 @@ ordinaire, RustPiz retire lui-même l'attribut « Lecture seule ».
 
 ### Section « À propos »
 
-Elle affiche le logo, la version, la licence et le copyright, puis
+Elle affiche le logo, la version, la licence et le copyright, un lien
+**Journal des modifications** (ouvre [CHANGELOG.md](CHANGELOG.md) dans votre
+éditeur de texte), puis
 l'**emplacement de l'exécutable** en cours (chemin complet, sur plusieurs lignes
 si nécessaire) avec le lien **Copier le chemin**, qui le place dans le
 presse-papiers. Des liens vers le dépôt GitHub et le texte de la GPL-3 s'ouvrent
@@ -771,7 +774,9 @@ règles.
 
 1. Mettre la **même version** `X.Y.Z` dans `Cargo.toml` et dans
 `assets/app.manifest` (`X.Y.Z.0`) : sinon le build échoue. La ressource de
-version de l'exécutable est générée à partir de `Cargo.toml`.
+version de l'exécutable est générée à partir de `Cargo.toml`. Ajouter dans
+`CHANGELOG.md` la section de cette version et remplacer « non publiée » par la
+date **avant** de construire (le journal est embarqué dans l'exécutable).
 2. `cargo build --release`, puis copier l'exécutable sous le nom
 **obligatoire** `rustpiz-vX.Y.Z-windows-x64.exe`.
 3. Créer la release avec l'étiquette `vX.Y.Z`, ni brouillon ni préversion, avec

@@ -90,6 +90,8 @@ pub(super) const ID_LIEN_LICENCE: i32 = 3703;
 pub(super) const ID_LBL_CHEMIN: i32 = 3704;
 pub(super) const ID_CHEMIN_EXE: i32 = 3705;
 pub(super) const ID_LIEN_COPIER: i32 = 3706;
+/// « Journal des modifications » (v0.11.0), sous le copyright.
+pub(super) const ID_LIEN_JOURNAL: i32 = 3707;
 
 /// Contrôles de chaque page, dans l'ordre de [`super::sections::Section::TOUTES`]
 /// et dans l'ordre de création (= ordre de tabulation) ; affichés seulement
@@ -154,6 +156,7 @@ pub(super) const PAGES: [&[i32]; 7] = [
     ],
     &[
         ID_APROPOS,
+        ID_LIEN_JOURNAL,
         ID_LBL_CHEMIN,
         ID_CHEMIN_EXE,
         ID_LIEN_COPIER,
@@ -183,9 +186,10 @@ pub(super) const CURSEURS: [i32; 3] = [ID_TB_OPACITE, ID_TB_JELLY, ID_TB_MINIATU
 /// Listes déroulantes (owner-draw).
 pub(super) const LISTES: [i32; 4] = [ID_CB_DWM, ID_CB_EFFET, ID_CB_THEME, ID_CB_MODE];
 
-/// Liens de la section « À propos » : « Copier le chemin » (presse-papiers,
-/// seul dans son groupe de navigation), puis les deux liens vers une URL.
-pub(super) const LIENS: [i32; 3] = [ID_LIEN_COPIER, ID_LIEN_GITHUB, ID_LIEN_LICENCE];
+/// Liens de la section « À propos » : « Journal des modifications » (éditeur
+/// de texte) et « Copier le chemin » (presse-papiers), chacun seul dans son
+/// groupe de navigation, puis les deux liens vers une URL.
+pub(super) const LIENS: [i32; 4] = [ID_LIEN_JOURNAL, ID_LIEN_COPIER, ID_LIEN_GITHUB, ID_LIEN_LICENCE];
 
 /// Liens vers une URL, dans l'ordre de `sections::Lien::TOUS` (groupe de
 /// navigation aux flèches commun).
@@ -279,8 +283,8 @@ pub(super) fn ordre_creation() -> Vec<i32> {
 /// - chaque contrôle focusable forme son propre groupe (les flèches ne
 ///   passent pas d'un réglage à l'autre), SAUF les boutons Valider et Fermer
 ///   (groupe de Tester : Gauche/Droite circulent entre les trois boutons) et
-///   le lien « Licence GPL-3 » (groupe du lien GitHub ; « Copier le chemin »
-///   reste seul dans le sien) ;
+///   le lien « Licence GPL-3 » (groupe du lien GitHub ; « Journal des
+///   modifications » et « Copier le chemin » restent seuls dans le leur) ;
 /// - le premier contrôle NON focusable qui suit un focusable ouvre un
 ///   groupe sans aucun contrôle focusable : les flèches ne peuvent jamais
 ///   amener le focus sur un texte, un libellé ou le message.
@@ -348,7 +352,15 @@ mod tests {
         assert!(PAGES[5].contains(&ID_CB_MODE) && PAGES[5].contains(&ID_CASE_LANCER));
         assert_eq!(
             PAGES[6],
-            &[ID_APROPOS, ID_LBL_CHEMIN, ID_CHEMIN_EXE, ID_LIEN_COPIER, ID_LIEN_GITHUB, ID_LIEN_LICENCE]
+            &[
+                ID_APROPOS,
+                ID_LIEN_JOURNAL,
+                ID_LBL_CHEMIN,
+                ID_CHEMIN_EXE,
+                ID_LIEN_COPIER,
+                ID_LIEN_GITHUB,
+                ID_LIEN_LICENCE
+            ]
         );
         // Les liens vers une URL sont des liens.
         assert!(LIENS_URL.iter().all(|l| LIENS.contains(l)));
@@ -391,6 +403,7 @@ mod tests {
             ID_LIEN_GITHUB,
             ID_LIEN_LICENCE,
             ID_LIEN_COPIER,
+            ID_LIEN_JOURNAL,
         ] {
             assert!(sans_defaut(id));
         }
@@ -442,7 +455,7 @@ mod tests {
             .chain(&CURSEURS)
             .chain(&LISTES)
             .chain(&CHAMPS)
-            .chain(&[ID_LIEN_COPIER, ID_ROUE_ACCENT, ID_VALEUR_ACCENT, ID_ED_HEX, ID_FAVORIS])
+            .chain(&[ID_LIEN_JOURNAL, ID_LIEN_COPIER, ID_ROUE_ACCENT, ID_VALEUR_ACCENT, ID_ED_HEX, ID_FAVORIS])
             .chain(&BOUTONS_ACCENT)
             .chain(&BOUTONS_EFFETS)
         {
@@ -465,6 +478,7 @@ mod tests {
             ID_MENU,
             ID_LIEN_GITHUB,
             ID_LIEN_COPIER,
+            ID_LIEN_JOURNAL,
             ID_CASE_LANCER,
             ID_ROUE_ACCENT,
             ID_FAVORIS,
