@@ -75,6 +75,7 @@ use super::ids::{ID_LIEN_COPIER, ID_LIEN_GITHUB, ID_LIEN_JOURNAL, ID_LIEN_LICENC
 use super::mise_en_page::{geometrie_a_propos, texte_version, LIGNES_A_PROPOS};
 use super::sections::{ouverture_permise, Lien};
 use super::vectoriel::CouleurA;
+use crate::traduction::{t};
 use crate::logging;
 
 /// Classe de l'en-tête.
@@ -162,7 +163,7 @@ unsafe fn peindre_entete(hwnd: HWND, hdc: HDC) {
     }
     let a_droite = DRAW_TEXT_FORMAT(DT_SINGLELINE.0 | DT_VCENTER.0 | DT_RIGHT.0);
     for (zone, (libelle, valeur)) in g.lignes.iter().zip(LIGNES_A_PROPOS) {
-        ecrire(tampon.hdc, libelle, *zone, p.texte_secondaire, f.normale.h, UNE_LIGNE);
+        ecrire(tampon.hdc, &t(libelle), *zone, p.texte_secondaire, f.normale.h, UNE_LIGNE);
         ecrire(tampon.hdc, valeur, *zone, p.texte, f.normale.h, a_droite);
     }
     tampon.copier(hdc, 0, 0);
@@ -216,15 +217,15 @@ unsafe fn copier_chemin(hwnd: HWND) {
     let texte = match copier_dans_presse_papiers(parent.unwrap_or(hwnd), &chemin) {
         Ok(()) => {
             logging::info("Paramètres : chemin de l'exécutable copié dans le presse-papiers.");
-            "Chemin copié."
+            t("apropos.copie")
         }
         Err(e) => {
             logging::erreur(&format!("Paramètres : copie du chemin impossible ({e})."));
-            "Impossible de copier le chemin (presse-papiers occupé ?)."
+            t("apropos.copie_echec")
         }
     };
     if let Some(parent) = parent {
-        super::pages::message(parent, texte);
+        super::pages::message(parent, &texte);
     }
 }
 
@@ -335,7 +336,7 @@ unsafe fn ouvrir_journal(hwnd: HWND) {
     let echec = match crate::changelog::ecrire(&crate::config::chemin_dossier(), &contenu) {
         Err(e) => {
             logging::erreur(&format!("Paramètres : journal des modifications non écrit ({e})."));
-            Some("Impossible d'écrire le journal des modifications (détails dans journal.log).")
+            Some(t("apropos.journal_ecriture"))
         }
         Ok(chemin) => match avec_com(|| ouvrir_dans_editeur(parent, &chemin)) {
             Err(e) => {
@@ -343,7 +344,7 @@ unsafe fn ouvrir_journal(hwnd: HWND) {
                     "Paramètres : ouverture de {} impossible ({e}).",
                     chemin.display()
                 ));
-                Some("Impossible d'ouvrir le journal des modifications (détails dans journal.log).")
+                Some(t("apropos.journal_echec"))
             }
             Ok(()) => {
                 logging::info("Paramètres : journal des modifications ouvert.");
@@ -353,7 +354,7 @@ unsafe fn ouvrir_journal(hwnd: HWND) {
     };
     OUVERTURE_EN_COURS.with(|c| c.set(false));
     if let (Some(parent), Some(texte)) = (parent, echec) {
-        super::pages::message(parent, texte);
+        super::pages::message(parent, &texte);
     }
 }
 
@@ -387,7 +388,7 @@ unsafe fn ouvrir(hwnd: HWND) {
         if let Some(parent) = parent {
             super::pages::message(
                 parent,
-                "Impossible d'ouvrir le lien dans le navigateur (détails dans journal.log).",
+                &t("apropos.lien_echec"),
             );
         }
     } else {

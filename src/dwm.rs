@@ -45,7 +45,18 @@ impl EffetDwm {
         }
     }
 
-    /// Nom affichable de l'effet.
+    /// Clé de traduction du nom affiché.
+    pub fn cle(self) -> &'static str {
+        match self {
+            EffetDwm::Aucun => "dwm.aucun",
+            EffetDwm::Mica => "dwm.mica",
+            EffetDwm::MicaAlt => "dwm.micaalt",
+            EffetDwm::Acrylique => "dwm.acrylique",
+            EffetDwm::Verre => "dwm.verre",
+        }
+    }
+
+    /// Nom (journal).
     pub fn nom(self) -> &'static str {
         match self {
             EffetDwm::Aucun => "Aucun",

@@ -140,6 +140,7 @@ mod ressort;
 mod surimpression;
 mod transitions;
 
+use crate::traduction::{t, tv};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::time::Instant;
@@ -667,7 +668,7 @@ pub fn rearmer(effet_choisi: bool, ouverture: bool, jelly: bool) {
 pub fn indisponibilite() -> Option<String> {
     ETAT.with(|e| match e.try_borrow() {
         Ok(g) => match g.as_ref().map(|s| &s.gpu) {
-            Some(Disponibilite::Indisponible(err)) => Some(err.to_string()),
+            Some(Disponibilite::Indisponible(err)) => Some(err.message_traduit()),
             _ => None,
         },
         Err(_) => None,
@@ -2314,6 +2315,15 @@ fn lancer_avec_repli(
 
 /// Notifie (une fois par effet et par session) qu'un effet à shader est
 /// indisponible. La notification est affichée HORS emprunt de l'état.
+/// Nom d'un effet intégré dans la langue de l'interface (effet perso : son
+/// propre nom).
+fn nom_affiche(nom: &str) -> String {
+    EffetAnimation::TOUS
+        .iter()
+        .find(|e| e.nom() == nom)
+        .map_or_else(|| nom.to_string(), |e| e.libelle_menu())
+}
+
 fn notifier_indisponible(cle: CleShader, nom: &str) {
     let nouveau = avec(|s| {
         if s.effets_notifies.contains(&cle) {
@@ -2325,10 +2335,7 @@ fn notifier_indisponible(cle: CleShader, nom: &str) {
     })
     .unwrap_or(false);
     if nouveau {
-        tray::notifier(&format!(
-            "L'effet « {nom} » est indisponible (shader non compilé) : repli sur « Fondu ». Voir \
-             journal."
-        ));
+        tray::notifier(&tv("notif.effet_indisponible", &[("nom", &nom_affiche(nom))]));
     }
 }
 
@@ -2838,9 +2845,7 @@ fn enregistrer_echec_masquage(cible: isize, message: &str) {
              masquage par transparence temporaire."
         ));
         tray::notifier(
-            "L'animation d'ouverture est désactivée : Windows refuse le masquage par \
-             transparence temporaire des fenêtres des autres applications. \
-             Décochez puis recochez « Animer l'ouverture » pour réessayer.",
+            &t("notif.ouverture_desactivee"),
         );
         // Retire le crochet des créations et rétablit les poses de
         // transition DWM non liées (journalise aussi l'état).

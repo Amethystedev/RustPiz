@@ -6,6 +6,7 @@
 //! fichiers sont seulement lus. La DLL est extraite dans
 //! `%LOCALAPPDATA%\RustPiz\runtime\`, jamais dans le dossier système.
 
+use crate::traduction::Message;
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 
@@ -225,10 +226,10 @@ fn tube_existe(nom: &str) -> bool {
 pub struct Examen {
     /// Consommateur des diagnostics XAML incompatible (bloquant avant une
     /// nouvelle injection), s'il y en a.
-    pub conflit: Option<String>,
+    pub conflit: Option<Message>,
     /// Suspect fort (DLL runtime de RustHawk chargée) : non bloquant, cité
     /// dans le message si `AdviseVisualTreeChange` échoue.
-    pub suspect_fort: Option<String>,
+    pub suspect_fort: Option<Message>,
     /// Ligne de journal : modules suspects, tube RustHawk, processus.
     pub journal: String,
 }
@@ -276,7 +277,16 @@ pub fn examiner_explorer(pid: u32) -> Examen {
     let windhawk = windhawk_lance || conflit_charge(&suspects, "Windhawk");
     let translucenttb = conflit_charge(&suspects, "TranslucentTB");
     let blurmica = conflit_charge(&suspects, "ExplorerBlurMica");
-    let suspect_fort = mention_suspects_forts(&suspects);
+    // Même sélection que `mention_suspects_forts`, dans les deux langues.
+    let suspect_fort = mention_suspects_forts(&suspects).map(|_| {
+        let modules: Vec<&str> = suspects
+            .iter()
+            .filter(|s| s.gravite == Gravite::SuspectFort)
+            .take(5)
+            .map(|s| s.module.as_str())
+            .collect();
+        Message::nouveau("barre.suspect", &[("modules", &modules.join(", "))])
+    });
 
     let journal = format!(
         "explorer (pid {pid}) : {} ; modules suspects : {} ; cette DLL RustPiz ({notre_dll}) \
@@ -302,13 +312,13 @@ pub fn examiner_explorer(pid: u32) -> Examen {
     );
 
     let conflit = if windhawk {
-        Some("Windhawk".to_owned())
+        Some(Message::brut("Windhawk"))
     } else if translucenttb {
-        Some("TranslucentTB (module chargé dans explorer)".to_owned())
+        Some(Message::nouveau("barre.module_charge", &[("nom", "TranslucentTB")]))
     } else if blurmica {
-        Some("ExplorerBlurMica (module chargé dans explorer)".to_owned())
+        Some(Message::nouveau("barre.module_charge", &[("nom", "ExplorerBlurMica")]))
     } else if session_rusthawk {
-        Some("RustHawk (session active dans cet Explorateur : désactivez-la)".to_owned())
+        Some(Message::nouveau("barre.session_autre", &[("nom", "RustHawk")]))
     } else {
         None
     };

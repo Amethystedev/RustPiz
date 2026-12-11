@@ -39,17 +39,20 @@ pub mod binaire;
 pub mod empreinte;
 pub mod github;
 mod http;
+pub mod langues;
+pub mod liste_langues;
 pub mod politique;
 pub mod url;
 pub mod version;
 
+use crate::traduction::{t, tv};
 use std::cell::{Cell, RefCell};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use windows::core::{w, PCWSTR};
+use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
     KillTimer, MessageBoxW, PostMessageW, SetTimer, IDYES, MB_DEFBUTTON2, MB_ICONERROR, MB_ICONQUESTION, MB_OK,
@@ -377,7 +380,7 @@ fn proposer(hwnd: HWND, release: Release) {
     // Sans MB_SETFOREGROUND : la boîte ne s'arroge pas le premier plan, une
     // frappe destinée à une autre fenêtre (accélérateur « O » de « Oui ») ne
     // peut pas y tomber. MB_TOPMOST la garde visible ; « Non » par défaut.
-    let reponse = boite(&texte, w!("RustPiz — Mise à jour disponible"), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_TOPMOST);
+    let reponse = boite(&texte, PCWSTR(crate::langue::large("titre.maj_dispo").as_ptr()), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_TOPMOST);
     PROPOSITION_AFFICHEE.with(|p| p.set(false));
     if installation::interrompre_operation(hwnd) {
         logging::info("Mise à jour : interrompue après la proposition (arrêt, fin de session ou « Quitter »).");
@@ -417,7 +420,7 @@ fn lancer_telechargement(hwnd: HWND, release: Release, garde: GardeOperation) {
     });
     if let Err(e) = fil {
         logging::erreur(&format!("Mise à jour : fil de téléchargement non créé ({e})."));
-        afficher_echec(hwnd, version, &format!("impossible de démarrer le téléchargement ({e})"), garde);
+        afficher_echec(hwnd, version, &tv("maj.demarrage_impossible", &[("erreur", &e.to_string())]), garde);
         return;
     }
     logging::info(&format!("Mise à jour : v{version} acceptée, téléchargement lancé."));
@@ -525,7 +528,7 @@ fn verifier_garde_fou(hwnd: HWND) {
         // Tout résultat tardif de ce numéro sera ignoré.
         GENERATION.fetch_add(1, Ordering::SeqCst);
         logging::erreur(&format!("Mise à jour : téléchargement de v{} sans résultat, abandonné.", e.version));
-        afficher_echec(hwnd, e.version, "le téléchargement n'a pas abouti dans le délai maximal", e.garde);
+        afficher_echec(hwnd, e.version, &t("maj.delai"), e.garde);
     }
 }
 
@@ -538,7 +541,7 @@ fn afficher_echec(hwnd: HWND, version: Version, detail: &str, garde: GardeOperat
     }
     boite(
         &politique::message_echec_telechargement(version, detail),
-        w!("RustPiz — Mise à jour"),
+        PCWSTR(crate::langue::large("titre.maj").as_ptr()),
         MB_OK | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND,
     );
     if installation::fin_session() || installation::fenetre_principale_detruite(hwnd) {

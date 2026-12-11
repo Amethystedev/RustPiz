@@ -9,6 +9,7 @@
 //! runtime répondait sans disjoncteur, même si aucun élément n'avait été
 //! stylé : ces cas sont désormais détectés et journalisés.
 
+use crate::traduction::Message;
 use rustpiz_protocol::diagnostic::cause_probable_advise;
 use rustpiz_protocol::StatusReport;
 
@@ -45,7 +46,7 @@ pub struct Bilan {
     pub regles_en_echec: bool,
     /// `AdviseVisualTreeChange` a définitivement échoué (thème demandé) :
     /// message destiné à l'utilisateur (HRESULT et cause probable).
-    pub advise_echoue: Option<String>,
+    pub advise_echoue: Option<Message>,
 }
 
 fn couper(texte: &str) -> String {
@@ -190,11 +191,21 @@ pub fn evaluer(rapport: &StatusReport, attendu: &Attendu) -> Bilan {
         .filter(|a| a.termine && !a.reussi);
     if let (true, Some(a)) = (theme_demande, echec_advise) {
         bilan.theme_sans_effet = true;
-        let message = format!(
-            "AdviseVisualTreeChange a échoué ({:#010X}, {} tentative(s)) : {}",
-            a.hresult as u32,
-            a.tentatives,
-            cause_probable_advise(a.hresult)
+        let cause = match a.hresult as u32 {
+            0x8000_FFFF => Message::nouveau("barre.cause_inattendue", &[]),
+            0x8000_4002 => Message::nouveau("barre.cause_interface", &[]),
+            0x8007_0005 => Message::nouveau("barre.cause_acces", &[]),
+            0x8001_0106 => Message::nouveau("barre.cause_com", &[]),
+            0x8000_4005 => Message::nouveau("barre.cause_echec", &[]),
+            _ => Message::brut(cause_probable_advise(a.hresult)),
+        };
+        let message = Message::compose(
+            "barre.advise",
+            &[
+                ("code", &Message::brut(format!("{:#010X}", a.hresult as u32))),
+                ("tentatives", &Message::brut(a.tentatives.to_string())),
+                ("cause", &cause),
+            ],
         );
         bilan
             .avertissements

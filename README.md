@@ -6,12 +6,10 @@
 > Le rôle de l'humain s'est limité à décrire les besoins, tester l'application
 > sous Windows et valider (ou non) chaque version.
 
-> ✅ **État : tout fonctionne.** La v0.10.0 (liste des
-> [logiciels transparents](#logiciels-transparents), avec l'Explorateur par
-> défaut) et **RustPiz Studio** ont
-> été essayés sous Windows 11 et validés. La mise à jour automatique est elle
-> aussi validée. La dernière version, la v0.11.0, ajoute le
-> [journal des modifications](CHANGELOG.md) et est publiée dans les
+> ✅ **État : tout fonctionne.** La v0.12.0 (RustPiz en
+> [français et en anglais](#langues)) et **RustPiz Studio** ont été essayés sous
+> Windows 11 et validés. La mise à jour automatique est elle aussi validée. La
+> v0.12.0 est publiée dans les
 > [releases](https://github.com/Amethystedev/RustPiz/releases/latest).
 
 **RustPiz** (contraction de *Rust* et *Compiz*) est une application Windows native
@@ -57,11 +55,12 @@ les autres processus. Seules les fonctions **Barre des tâches** et
 7. [Effets personnalisés et RustPiz Studio](#effets-personnalisés-et-rustpiz-studio)
 8. [Barre des tâches et miniatures](#barre-des-tâches-et-miniatures)
 9. [Options et À propos](#options-et-à-propos)
-10. [Configuration](#configuration-appdatarustpizconfigtoml)
-11. [Journalisation et limitations](#journalisation)
-12. [Compilation](#compilation-pour-les-développeurs)
-13. [Publier une version](#publier-une-version)
-14. [Licence](#licence)
+10. [Langues](#langues)
+11. [Configuration](#configuration-appdatarustpizconfigtoml)
+12. [Journalisation et limitations](#journalisation)
+13. [Compilation](#compilation-pour-les-développeurs)
+14. [Publier une version](#publier-une-version)
+15. [Licence](#licence)
 
 ## Installation
 
@@ -189,6 +188,8 @@ La dernière version publiée sera de nouveau proposée au démarrage : réponde
 
 * À chaque démarrage où la vérification a lieu, RustPiz se connecte à
 `api.github.com`.
+* Depuis la v0.12.0, il y demande aussi la liste des [fichiers de langue](#langues)
+et télécharge ceux qui ont changé depuis `raw.githubusercontent.com`.
 * Il ne contacte `github.com`, puis le serveur de fichiers de GitHub
 (`release-assets.githubusercontent.com` ; `objects.githubusercontent.com` est
 aussi accepté), que **si vous répondez Oui**. Toute autre redirection est
@@ -530,6 +531,7 @@ approximations et six familles chargent des images depuis Internet.
 |-|-|
 |**Mode de couleur**|**Mode sombre**, **Mode clair** ou **Mode du système** (par défaut : suit le mode des applications de Windows, même pendant que la fenêtre est ouverte). Le choix est appliqué avec **Tester** ou **Valider** ; le thème ne concerne que la fenêtre de paramètres|
 |**Couleur d'accentuation**|Couleur des boutons, interrupteurs, curseurs, case à cocher, éléments actifs du menu et liens de la fenêtre de paramètres. Sélecteur intégré : **roue des couleurs** (teinte / saturation) avec barre de luminosité, champ pour **taper le code hexadécimal** (`#RRGGBB`, `RGB`, `#` facultatif), **favoris** (12 au plus : « Ajouter aux favoris », « Retirer des favoris », ou `Suppr` sur un favori) et bouton **Réinitialiser** (couleur du thème : #4CC2FF en sombre, #0078D4 en clair). Appliquée avec **Tester** (temporairement) ou **Valider** (enregistrée) ; **Fermer** après un test revient à la couleur enregistrée. Le texte posé sur l'accent est noir ou blanc selon le contraste, et la fenêtre peut afficher une variante légèrement ajustée de la couleur choisie pour rester lisible|
+|**Langue**|**Automatique (Windows)** (par défaut) ou l'une des [langues disponibles](#langues). Appliquée par **Valider**|
 |**Lancer au démarrage**|Case à cocher qui inscrit RustPiz au démarrage de Windows pour le compte courant, ou retire cette inscription. Appliquée par **Valider**, puis vérifiée à chaque lancement tant qu'elle est enregistrée (voir ci-dessous). À ne pas confondre avec **Activer la transparence au démarrage** (section Transparence)|
 
 ### Lancer au démarrage
@@ -669,6 +671,50 @@ si nécessaire) avec le lien **Copier le chemin**, qui le place dans le
 presse-papiers. Des liens vers le dépôt GitHub et le texte de la GPL-3 s'ouvrent
 dans le navigateur par défaut.
 
+## Langues
+
+À partir de la v0.12.0, RustPiz est disponible en **français** et en
+**anglais**. Par défaut il suit la langue de Windows, et utilise l'anglais si
+elle n'est pas disponible. Le choix se fait dans **Paramètres > Options**, ou
+avec la clé `langue` de `config.toml` (`"auto"`, `"fr"`, `"en"`…, avant la ligne
+`[raccourcis]`). `journal.log` et le journal des modifications restent en
+français, comme certains détails techniques et RustPiz Studio.
+
+### Mises à jour des traductions
+
+Au démarrage, RustPiz compare ses fichiers de langue à ceux du dossier
+[`langues/`](langues) de ce dépôt et télécharge ceux qui ont changé dans
+`%APPDATA%\RustPiz\langues\` : une traduction corrigée ou ajoutée arrive sans
+nouvelle version. Elle est prise en compte au démarrage suivant (ou avec
+**Recharger la configuration**). Le réglage `verifier_mises_a_jour = false`
+désactive aussi ce téléchargement.
+
+Un fichier de ce dossier portant le nom d'une langue publiée est remplacé par
+celui du dépôt.
+
+### Ajouter une langue
+
+L'anglais est la référence.
+
+1. Copiez [`langues/en.json`](langues/en.json) sous le code de la langue :
+   `de.json`, `es.json`, `pt-BR.json`…
+2. Traduisez les **valeurs** seulement. Gardez les clés et les variables entre
+   accolades (`{version}`, `{detail}`…) telles quelles.
+3. Écrivez dans `langue.nom` le nom de la langue dans cette langue
+   (`Deutsch`, `Español`…).
+4. Pour l'essayer, placez le fichier dans `%APPDATA%\RustPiz\langues\`, puis
+   redémarrez RustPiz et choisissez la langue dans les Options.
+5. Vérifiez-le, puis ouvrez une demande de fusion (*pull request*) :
+
+```bash
+python3 -I outils/verifier_langues.py
+```
+
+Ce contrôle vérifie que le JSON est valide, qu'aucune clé ne manque et que les
+variables sont les mêmes qu'en anglais. La traduction est ensuite relue avant d'être acceptée. Un petit drapeau accompagne le français,
+l'anglais, l'allemand, l'espagnol, l'italien, le néerlandais, le polonais et le
+portugais ; les autres langues s'affichent sans drapeau.
+
 ## Configuration (`%APPDATA%\RustPiz\config.toml`)
 
 Tous les réglages de la fenêtre de paramètres sont enregistrés dans ce fichier.
@@ -768,6 +814,11 @@ Le format `.rpfx` est géré par la bibliothèque pure `crates/rustpiz-rpfx`,
 testable sous Linux : `cargo test -p rustpiz-rpfx --target x86_64-unknown-linux-gnu`.
 
 ## Publier une version
+
+Poussez le dossier `langues/` sur `main` avant la release, ou en même temps :
+RustPiz remplace ses textes embarqués par ceux de ce dossier. Pour retirer une
+mauvaise traduction, corrigez le fichier au lieu de le supprimer, un fichier
+déjà téléchargé restant chez les utilisateurs.
 
 La mise à jour automatique n'accepte qu'une release qui respecte toutes ces
 règles.

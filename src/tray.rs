@@ -50,6 +50,7 @@ use crate::parametres;
 use crate::profils;
 use crate::reactivite;
 use crate::reessai_icone::{self, Origine, Serie, Suite};
+use crate::traduction::{t, tv};
 use crate::window;
 
 /// Message privé envoyé par l'icône du tray à notre fenêtre cachée.
@@ -352,8 +353,8 @@ unsafe fn abandonner_icone(hwnd: HWND, boite: bool) {
         BOITE_ICONE.with(|c| c.set(true));
         MessageBoxW(
             Some(hwnd),
-            w!("Impossible d'ajouter l'icône dans la zone de notification.\nConsultez le journal : %APPDATA%\\RustPiz\\journal.log"),
-            w!("RustPiz — Erreur"),
+            PCWSTR(crate::langue::large("erreur.icone").as_ptr()),
+            PCWSTR(crate::langue::large("titre.erreur").as_ptr()),
             MB_OK | MB_ICONERROR,
         );
         BOITE_ICONE.with(|c| c.set(false));
@@ -546,7 +547,13 @@ pub fn appliquer_configuration_avec(temporaire: Option<config::Config>, barre: b
     }
     let hwnd = HWND(brut as *mut core::ffi::c_void);
     unsafe {
+        // La langue ne change qu'avec la configuration lue dans le fichier :
+        // un test laisse la fenêtre de paramètres dans la sienne.
+        let du_fichier = temporaire.is_none();
         let nouvelle = temporaire.unwrap_or_else(config::charger);
+        if du_fichier {
+            crate::langue::appliquer(&nouvelle.langue);
+        }
         // Pendant une capture (raccourcis suspendus), on ne réenregistre
         // rien : la reprise (avec la nouvelle configuration) se fera à la
         // fin de la capture.
@@ -614,10 +621,7 @@ pub fn programmer_effet_dwm(effet: EffetDwm) {
         programmer_action_differee(
             HWND(brut as *mut core::ffi::c_void),
             ActionDifferee::Effet(effet),
-            &format!(
-                "Placez le curseur sur la fenêtre cible : effet « {} » dans 3 secondes…",
-                effet.nom()
-            ),
+            &tv("notif.placez_curseur", &[("effet", &t(effet.cle()))]),
         );
     }
 }
@@ -627,10 +631,14 @@ pub fn programmer_effet_dwm(effet: EffetDwm) {
 /// transparence).
 unsafe fn construire_menu() -> Option<HMENU> {
     let menu = CreatePopupMenu().ok()?;
-    let _ = AppendMenuW(menu, MF_STRING, CMD_PARAMETRES, w!("Paramètres"));
-    let _ = AppendMenuW(menu, MF_STRING, CMD_RECHARGER, w!("Recharger la configuration"));
+    let ajouter = |commande: usize, cle: &str| {
+        let texte = large(&t(cle));
+        let _ = AppendMenuW(menu, MF_STRING, commande, PCWSTR(texte.as_ptr()));
+    };
+    ajouter(CMD_PARAMETRES, "tray.parametres");
+    ajouter(CMD_RECHARGER, "tray.recharger");
     let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-    let _ = AppendMenuW(menu, MF_STRING, CMD_QUITTER, w!("Quitter"));
+    ajouter(CMD_QUITTER, "tray.quitter");
     Some(menu)
 }
 

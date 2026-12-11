@@ -8,6 +8,7 @@
 //! shader » (pixel shader HLSL par effet, rendu Direct3D 11 dans une
 //! swapchain de composition, voir `effet_gpu` / `effets_shader`).
 
+use crate::traduction::t;
 use std::time::Duration;
 
 /// Moteur de rendu d'un effet.
@@ -294,10 +295,11 @@ impl EffetAnimation {
     /// Libellé du menu : [`nom`](Self::nom), suivi de « (approx.) » pour un
     /// effet à shader approximatif.
     pub fn libelle_menu(self) -> String {
+        let nom = t(&format!("effet.{}", self.nom_config()));
         if self.moteur() == Moteur::Shader && self.est_approximation() {
-            format!("{} (approx.)", self.nom())
+            format!("{nom} (approx.)")
         } else {
-            self.nom().to_string()
+            nom
         }
     }
 }

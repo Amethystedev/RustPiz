@@ -2,6 +2,7 @@
 //! section « À propos » (v0.7.0, logique pure).
 
 use super::icones::Icone;
+use crate::traduction::t;
 
 /// Section affichée dans la zone de contenu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,16 +56,16 @@ impl Section {
     }
 
     /// Libellé de l'entrée de menu, repris comme titre de la section.
-    pub fn libelle(self) -> &'static str {
-        match self {
-            Section::Transparence => "Transparence",
-            Section::Jelly => "Jelly",
-            Section::Effets => "Effets Ouverture/Fermeture",
-            Section::Barre => "Barre des tâches",
-            Section::Miniatures => "Miniatures",
-            Section::Options => "Options",
-            Section::APropos => "À propos",
-        }
+    pub fn libelle(self) -> String {
+        t(match self {
+            Section::Transparence => "section.transparence",
+            Section::Jelly => "section.jelly",
+            Section::Effets => "section.effets",
+            Section::Barre => "section.barre",
+            Section::Miniatures => "section.miniatures",
+            Section::Options => "section.options",
+            Section::APropos => "section.apropos",
+        })
     }
 
     /// Groupe de l'entrée dans la colonne.
@@ -119,10 +120,10 @@ impl Lien {
     }
 
     /// Texte du lien.
-    pub fn libelle(self) -> &'static str {
+    pub fn libelle(self) -> String {
         match self {
-            Lien::GitHub => "GitHub",
-            Lien::Licence => "Licence GPL-3",
+            Lien::GitHub => "GitHub".to_string(),
+            Lien::Licence => t("apropos.lien_licence"),
         }
     }
 }
@@ -141,7 +142,7 @@ mod tests {
 
     #[test]
     fn libelles_et_ordre() {
-        let libelles: Vec<&str> = Section::TOUTES.iter().map(|s| s.libelle()).collect();
+        let libelles: Vec<String> = Section::TOUTES.iter().map(|s| s.libelle()).collect();
         assert_eq!(
             libelles,
             [

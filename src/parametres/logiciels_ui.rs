@@ -27,6 +27,7 @@ use super::large;
 use crate::config;
 use crate::logging;
 use crate::logiciels::{self, Refus};
+use crate::traduction::{t, tv};
 use crate::{profils, window};
 
 /// Minuteur de la capture (sur la fenêtre de paramètres).
@@ -102,7 +103,7 @@ unsafe fn annuler(hwnd: HWND, _principal: bool) {
 /// Message à acquitter.
 unsafe fn informer(hwnd: HWND, titre: &str, texte: &str) {
     OCCUPE.with(|o| o.set(true));
-    if !carte::montrer(hwnd, titre, texte, &["OK"], Position::Centre, annuler) {
+    if !carte::montrer(hwnd, titre, texte, &[&t("commun.ok")], Position::Centre, annuler) {
         logging::avertir(&format!("Logiciels transparents : {texte}"));
         finir(hwnd);
     }
@@ -118,10 +119,9 @@ pub(super) unsafe fn ajouter(hwnd: HWND) {
     ENFONCE.with(|e| e.set(true));
     let affichee = carte::montrer(
         hwnd,
-        "Cliquez sur la barre de titre",
-        "Cliquez maintenant sur la barre de titre du logiciel à rendre transparent. \
-         S'il n'est pas ouvert, ouvrez-le d'abord. Échap annule.",
-        &["Annuler"],
+        &t("logiciels.consigne_titre"),
+        &t("logiciels.consigne"),
+        &[&t("commun.annuler")],
         Position::Bas,
         annuler,
     );
@@ -149,7 +149,7 @@ unsafe fn cible_du_clic() -> Cible {
         return Cible::Ignoree;
     }
     let Some(nom) = window::nom_logiciel(fenetre) else {
-        return Cible::Refusee("Impossible d'identifier le logiciel de cette fenêtre.");
+        return Cible::Refusee("logiciels.non_identifie");
     };
     let propre = std::env::current_exe()
         .ok()
@@ -163,7 +163,7 @@ unsafe fn cible_du_clic() -> Cible {
     }
     match logiciels::normaliser(&nom) {
         Ok(nom) => Cible::Logiciel(nom, fenetre),
-        Err(_) => Cible::Refusee("Ce logiciel ne peut pas être ajouté."),
+        Err(_) => Cible::Refusee("logiciels.refuse"),
     }
 }
 
@@ -186,7 +186,7 @@ pub(super) unsafe fn sur_minuteur(hwnd: HWND) {
     let _ = KillTimer(Some(hwnd), MINUTEUR_CAPTURE);
     match cible {
         Cible::Ignoree => {}
-        Cible::Refusee(raison) => informer(hwnd, "Ajout impossible", raison),
+        Cible::Refusee(raison) => informer(hwnd, &t("logiciels.ajout_impossible"), &t(raison)),
         Cible::Logiciel(nom, fenetre) => demander(hwnd, nom, fenetre),
     }
 }
@@ -195,15 +195,15 @@ pub(super) unsafe fn sur_minuteur(hwnd: HWND) {
 unsafe fn demander(hwnd: HWND, nom: String, fenetre: HWND) {
     let libelle = logiciels::libelle(&nom);
     if logiciels::contient(&config::charger().logiciels_transparents, &nom) {
-        informer(hwnd, "Déjà dans la liste", &format!("{libelle} est déjà transparent."));
+        informer(hwnd, &t("logiciels.deja_titre"), &tv("logiciels.deja", &[("nom", &libelle)]));
         return;
     }
     CHOIX.with(|c| *c.borrow_mut() = Some((nom, fenetre)));
     if !carte::montrer(
         hwnd,
-        "Activer la transparence ?",
-        &format!("Logiciel détecté : {libelle}"),
-        &["Activer", "Annuler"],
+        &t("logiciels.confirmer_titre"),
+        &tv("logiciels.detecte", &[("nom", &libelle)]),
+        &[&t("logiciels.activer"), &t("commun.annuler")],
         Position::Centre,
         confirmer,
     ) {
@@ -220,11 +220,11 @@ unsafe fn confirmer(hwnd: HWND, accepte: bool) {
     // Liste relue : le fichier fait foi.
     let mut liste = config::charger().logiciels_transparents;
     if logiciels::ajouter(&mut liste, &nom) == Err(Refus::ListePleine) {
-        informer(hwnd, "Ajout impossible", "La liste est pleine.");
+        informer(hwnd, &t("logiciels.ajout_impossible"), &t("logiciels.pleine"));
         return;
     }
     if let Err(e) = appliquer(hwnd, liste) {
-        informer(hwnd, "Liste non enregistrée", &e);
+        informer(hwnd, &t("logiciels.non_enregistree"), &e);
         return;
     }
     logging::info(&format!("Logiciels transparents : {nom} ajouté."));
@@ -232,9 +232,8 @@ unsafe fn confirmer(hwnd: HWND, accepte: bool) {
     if window::est_actif() && window::opacite_courante() < 100 && !window::est_modifiee(fenetre) {
         informer(
             hwnd,
-            "Ajouté, mais fenêtre inchangée",
-            "Cette fenêtre n'a pas pu être rendue transparente : logiciel lancé en \
-             administrateur, plein écran, ou fenêtre à affichage particulier.",
+            &t("logiciels.inchangee_titre"),
+            &t("logiciels.inchangee"),
         );
         return;
     }
@@ -255,7 +254,7 @@ pub(super) unsafe fn retirer(hwnd: HWND) {
     let nom = liste.remove(index);
     match appliquer(hwnd, liste) {
         Ok(()) => logging::info(&format!("Logiciels transparents : {nom} retiré.")),
-        Err(e) => informer(hwnd, "Liste non enregistrée", &e),
+        Err(e) => informer(hwnd, &t("logiciels.non_enregistree"), &e),
     }
 }
 

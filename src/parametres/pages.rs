@@ -41,7 +41,7 @@ use super::ids::*;
 use super::liste_effets::{self, EntreeEffet};
 use super::logiciels_ui;
 use super::mise_en_page::{hauteur_rangee, zone_saisie, Element, Genre};
-use super::{large, CADRES, ENTREES_EFFETS, RACCOURCIS};
+use super::{large, CADRES, ENTREES_EFFETS, ENTREES_LANGUES, RACCOURCIS};
 use crate::animations::{self, perso, EffetAnimation, Moteur};
 use crate::apparence::ModeCouleur;
 use crate::config::{self, Config};
@@ -49,6 +49,8 @@ use crate::dwm::EffetDwm;
 use crate::installation;
 use crate::logging;
 use crate::themes_barre;
+use crate::traduction::{self, t, tv};
+use crate::langue;
 use crate::window;
 
 /// `TBM_GETPOS` (WM_USER) : absent de la crate, défini localement.
@@ -341,9 +343,9 @@ pub(super) fn libelle_effet(effet: EffetAnimation) -> String {
     if animations::effet_disponible(effet) {
         effet.libelle_menu()
     } else if effet.moteur() == Moteur::Shader {
-        format!("{} (indisponible : voir journal)", effet.libelle_menu())
+        tv("effets.indisponible_journal", &[("nom", &effet.libelle_menu())])
     } else {
-        format!("{} (indisponible sur ce GPU)", effet.libelle_menu())
+        tv("effets.indisponible_gpu", &[("nom", &effet.libelle_menu())])
     }
 }
 
@@ -445,8 +447,8 @@ fn valeur_initiale(id: i32, cfg: &Config) -> String {
 fn liste_initiale(id: i32, cfg: &Config) -> (Vec<String>, usize) {
     match id {
         ID_CB_DWM => {
-            let mut choix = vec!["(ne rien changer)".to_string()];
-            choix.extend(CHOIX_DWM.iter().map(|e| e.nom().to_string()));
+            let mut choix = vec![t("dwm.ne_rien_changer")];
+            choix.extend(CHOIX_DWM.iter().map(|e| t(e.cle())));
             (choix, 0)
         }
         ID_CB_EFFET => {
@@ -466,11 +468,36 @@ fn liste_initiale(id: i32, cfg: &Config) -> (Vec<String>, usize) {
             (themes.iter().map(|(_, n)| n.to_string()).collect(), index)
         }
         ID_CB_MODE => (
-            ModeCouleur::TOUS.iter().map(|m| m.libelle().to_string()).collect(),
+            ModeCouleur::TOUS.iter().map(|m| m.libelle()).collect(),
             cfg.mode_couleur.index(),
         ),
+        ID_CB_LANGUE => {
+            // « Automatique » puis les langues disponibles ; un code absent
+            // de la liste (fichier retiré) affiche « Automatique » sans être
+            // réécrit tant que la liste n'est pas changée.
+            let mut codes = vec![traduction::AUTO.to_string()];
+            let mut noms = vec![t("options.langue_auto")];
+            for (code, nom) in langue::disponibles() {
+                codes.push(code);
+                noms.push(nom);
+            }
+            let trouve = codes.iter().position(|c| c.eq_ignore_ascii_case(cfg.langue.trim()));
+            if trouve.is_none() {
+                codes[0] = cfg.langue.clone();
+            }
+            ENTREES_LANGUES.with(|c| match c.try_borrow_mut() {
+                Ok(mut c) => *c = codes,
+                Err(_) => logging::avertir("Paramètres : liste des langues occupée, codes non mémorisés."),
+            });
+            (noms, trouve.unwrap_or(0))
+        }
         _ => (Vec::new(), 0),
     }
+}
+
+/// Code de langue de l'entrée `index` de la liste des langues.
+pub(super) fn code_langue_liste(index: usize) -> Option<String> {
+    ENTREES_LANGUES.with(|c| c.try_borrow().ok().and_then(|c| c.get(index).cloned()))
 }
 
 /// Crée le contrôle d'un élément de page.
@@ -561,12 +588,12 @@ pub(super) unsafe fn construire(hwnd: HWND, d: &Disposition, plan: &[Element]) {
 
     // Message (au-dessus du filet du pied), puis boutons du pied.
     creer(hwnd, w!("STATIC"), "", SS_NOPREFIX, 0, d.message, ID_MESSAGE);
-    for (rang, texte, id) in [
-        (BOUTON_TESTER, "Tester", ID_TESTER),
-        (BOUTON_VALIDER, "Valider", ID_VALIDER),
-        (BOUTON_FERMER, "Fermer", ID_FERMER),
+    for (rang, cle, id) in [
+        (BOUTON_TESTER, "params.tester", ID_TESTER),
+        (BOUTON_VALIDER, "params.valider", ID_VALIDER),
+        (BOUTON_FERMER, "params.fermer", ID_FERMER),
     ] {
-        let h = creer(hwnd, w!("BUTTON"), texte, BS_OWNERDRAW as u32 | FOCUSABLE, 0, d.boutons[rang], id);
+        let h = creer(hwnd, w!("BUTTON"), &t(cle), BS_OWNERDRAW as u32 | FOCUSABLE, 0, d.boutons[rang], id);
         sous_classer_bouton(h);
     }
     // Barre de défilement de la page (écran trop bas seulement), non
@@ -600,9 +627,7 @@ fn lancer_initial(cfg: &Config) -> bool {
 pub(super) fn texte_etat_effets() -> String {
     let mut lignes = Vec::new();
     if let Some(raison) = animations::indisponibilite() {
-        lignes.push(format!(
-            "Animations indisponibles : {raison}. Les réglages sont enregistrés mais restent sans effet."
-        ));
+        lignes.push(tv("effets.etat_animations", &[("raison", &raison.to_string())]));
     }
     let perso = perso::lister();
     let perso_indisponibles = perso
@@ -614,15 +639,11 @@ pub(super) fn texte_etat_effets() -> String {
             .iter()
             .any(|e| e.moteur() == Moteur::Shader && !animations::effet_disponible(*e))
     {
-        lignes.push(
-            "Un effet « indisponible » n'a pas pu être compilé par le GPU : le choisir puis \
-             Valider retente sa compilation (détails dans journal.log)."
-                .to_string(),
-        );
+        lignes.push(t("effets.etat_compilation"));
     }
     let ignores = perso::ignores();
     if ignores > 0 {
-        lignes.push(format!("{ignores} fichier(s) d'effet perso ignoré(s) : voir journal.log."));
+        lignes.push(tv("effets.etat_ignores", &[("nombre", &ignores.to_string())]));
     }
     lignes.join("\r\n")
 }
@@ -633,18 +654,15 @@ pub(super) unsafe fn maj_etat_jelly(hwnd: HWND) {
     let actif = interrupteur_actif(hwnd, ID_SW_JELLY);
     let puissance = position_curseur(hwnd, ID_TB_JELLY).unwrap_or(50);
     let texte = if let Some(raison) = animations::indisponibilite() {
-        format!("Indisponible : {raison}.")
+        tv("jelly.indisponible", &[("raison", &raison.to_string())])
     } else if actif && animations::jelly_desactive() {
         if interrupteur_touche(hwnd, ID_SW_JELLY) {
-            "Désactivé après une erreur (voir journal.log) : il sera réarmé à la validation."
-                .to_string()
+            t("jelly.rearme_validation")
         } else {
-            "Désactivé après une erreur (voir journal.log). Pour le réarmer : désactivez puis \
-             réactivez « Activer Jelly », puis Valider."
-                .to_string()
+            t("jelly.desactive")
         }
     } else if actif && puissance == 0 {
-        "Puissance 0 : aucun mouvement.".to_string()
+        t("jelly.puissance_zero")
     } else {
         String::new()
     };

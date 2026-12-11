@@ -34,9 +34,12 @@ mod reactivite;
 mod reessai_icone;
 mod themes_barre;
 mod touches;
+mod traduction;
+mod langue;
 mod tray;
 mod window;
 
+use traduction::Message;
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, WAIT_ABANDONED, WAIT_OBJECT_0};
 use windows::Win32::System::Threading::{CreateMutexW, WaitForSingleObject};
@@ -109,13 +112,13 @@ unsafe fn instance_unique(attente_ms: Option<u32>) -> Instance {
 
 /// Affiche une erreur critique dans une boîte de dialogue
 /// (l'application n'a pas de console, c'est le seul canal visible).
-unsafe fn erreur_critique(message: &str) {
+unsafe fn erreur_critique(message: &Message) {
     logging::erreur(message);
-    let message_large: Vec<u16> = message.encode_utf16().chain(std::iter::once(0)).collect();
+    let message_large: Vec<u16> = message.local().encode_utf16().chain(std::iter::once(0)).collect();
     MessageBoxW(
         None,
         windows::core::PCWSTR(message_large.as_ptr()),
-        w!("RustPiz — Erreur"),
+        windows::core::PCWSTR(langue::large("titre.erreur").as_ptr()),
         MB_OK | MB_ICONERROR,
     );
 }
@@ -163,6 +166,7 @@ fn main() {
     }
 
     let configuration = config::charger();
+    langue::appliquer(&configuration.langue);
 
     unsafe {
         // Coordonnées en pixels réels, correctes sur écrans haute densité.
@@ -188,9 +192,7 @@ fn main() {
         let hwnd = match tray::creer_fenetre_message() {
             Ok(hwnd) => hwnd,
             Err(e) => {
-                erreur_critique(&format!(
-                    "Impossible de créer la fenêtre de message : {e}"
-                ));
+                erreur_critique(&Message::nouveau("erreur.fenetre", &[("erreur", &e.to_string())]));
                 return;
             }
         };
@@ -249,6 +251,15 @@ fn main() {
             logging::info("Mise à jour : vérification non exécutée (lancement par une mise à jour).");
         } else {
             maj::demarrer_verification(hwnd);
+        }
+
+        // Fichiers de langue plus récents sur GitHub : même réglage ; fil
+        // détaché, journal seulement.
+        if configuration.verifier_mises_a_jour
+            && instance == Instance::Unique
+            && lancement != installation::IssueLancement::RelancePrevue
+        {
+            maj::langues::demarrer();
         }
 
         // Intégration de la barre des tâches (v0.6.0) : injection dans

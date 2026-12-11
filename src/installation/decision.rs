@@ -7,6 +7,7 @@
 //! des TEXTES (valeur de la clé `Run`), sans jamais en déduire qu'un fichier
 //! peut être écrasé ou supprimé.
 
+use crate::traduction::{t, tv};
 use std::borrow::Cow;
 use std::fmt;
 use std::io::{self, Read};
@@ -300,12 +301,11 @@ impl Declencheur {
 /// lancement impossible (le fichier vient d'être enregistré à vrai), ou
 /// échec laissant le fichier à vrai (état réel actif, ou illisible alors que
 /// la valeur précédente était vraie).
-fn suite_echec(nouvel_essai: bool) -> &'static str {
+fn suite_echec(nouvel_essai: bool) -> String {
     if nouvel_essai {
-        " Tant que « Lancer au démarrage » reste enregistré, RustPiz réessaiera à son \
-         prochain lancement."
+        t("install.nouvel_essai")
     } else {
-        ""
+        String::new()
     }
 }
 
@@ -393,23 +393,22 @@ pub fn notification_demarrage(version: &str, issue_relance: Option<&str>, issue:
     let suite = match issue {
         IssueLancement::RelancePrevue => return None,
         IssueLancement::Echec => {
-            Some("« Lancer au démarrage » : échec, nouvel essai au prochain lancement (voir journal.log).")
+            Some(t("install.notif_echec"))
         }
         IssueLancement::RelanceImpossible => Some(
-            "Installé dans C:\\scripts mais relance impossible : RustPiz continue ici (voir journal.log).",
+            t("install.notif_relance_impossible"),
         ),
         IssueLancement::Normale => None,
     };
     // L'échec passe en premier : la fin du texte peut être tronquée.
     let detail = match (suite, issue_relance) {
         (Some(s), Some(r)) => format!("{s}\n{r}"),
-        (Some(s), None) => s.to_string(),
+        (Some(s), None) => s,
         (None, Some(r)) => r.to_string(),
-        (None, None) => "Clic droit sur l'icône puis « Paramètres » pour tout régler, \
-                         Ctrl+Alt+T sur une fenêtre pour la rendre transparente."
+        (None, None) => t("demarrage.aide")
             .to_string(),
     };
-    Some(format!("v{version} en cours d'exécution.\n{detail}"))
+    Some(tv("demarrage.en_cours", &[("version", version), ("detail", &detail)]))
 }
 
 /// Arguments transmis à l'instance relancée depuis la cible.
@@ -778,77 +777,57 @@ pub enum Etape {
 
 impl Etape {
     /// Description de l'étape en échec.
-    fn description(self) -> &'static str {
+    fn description(self) -> String {
         match self {
-            Etape::ExeCourant => "Impossible d'identifier l'exécutable en cours.",
+            Etape::ExeCourant => t("install.etape_exe"),
             Etape::DossierLien => {
-                "C:\\scripts est un lien (ou une jonction) ou n'est pas un dossier : \
-                 par sécurité, RustPiz n'y installe rien."
+                t("install.etape_dossier_lien")
             }
-            Etape::CreationDossier => "Impossible de créer le dossier C:\\scripts.",
+            Etape::CreationDossier => t("install.etape_creation"),
             Etape::CibleInvalide => {
-                "C:\\scripts\\RustPiz.exe est un dossier ou un lien : par sécurité, il n'est \
-                 pas remplacé."
+                t("install.etape_cible")
             }
-            Etape::Copie => "La copie de RustPiz dans C:\\scripts a échoué.",
+            Etape::Copie => t("install.etape_copie"),
             Etape::CopieDifferente => {
-                "La copie dans C:\\scripts ne correspond pas à l'exécutable en cours : elle a \
-                 été abandonnée."
+                t("install.etape_copie_differente")
             }
-            Etape::Remplacement => "Impossible de remplacer C:\\scripts\\RustPiz.exe.",
-            Etape::Registre => "Impossible de modifier l'entrée de démarrage de Windows.",
-            Etape::Lancement => "Impossible de lancer RustPiz depuis C:\\scripts.",
-            Etape::OperationEnCours => "Une installation est déjà en cours.",
+            Etape::Remplacement => t("install.etape_remplacement"),
+            Etape::Registre => t("install.etape_registre"),
+            Etape::Lancement => t("install.etape_lancement"),
+            Etape::OperationEnCours => t("install.etape_en_cours"),
         }
     }
 }
 
 /// Message d'échec complet (boîte de dialogue).
 pub fn message_echec(etape: Etape, detail: &str, nouvel_essai: bool) -> String {
-    let mut texte = etape.description().to_string();
+    let mut texte = etape.description();
     if !detail.trim().is_empty() {
-        texte.push_str("\n\nDétail : ");
+        texte.push_str(&t("install.detail_prefixe"));
         texte.push_str(detail.trim());
     }
     texte.push_str(
-        "\n\nRustPiz continue de fonctionner normalement ; l'exécutable actuel est conservé. \
-         Détails dans journal.log.",
+        &t("install.continue"),
     );
-    texte.push_str(suite_echec(nouvel_essai));
+    texte.push_str(&suite_echec(nouvel_essai));
     texte
 }
 
 /// Message annonçant la relance depuis la cible (étape 1.2.6).
 pub fn message_relance(ancien: &str, demarrage: EtatDemarrage) -> String {
     let inscription = match demarrage {
-        EtatDemarrage::Actif => " et inscrit au démarrage de Windows.",
+        EtatDemarrage::Actif => t("install.inscrit"),
         EtatDemarrage::Desactive => {
-            " et son entrée de démarrage est enregistrée, mais le démarrage automatique reste \
-             désactivé dans Windows (Gestionnaire des tâches ou Paramètres)."
+            t("install.inscrit_desactive")
         }
-        EtatDemarrage::Inconnu => " et son entrée de démarrage est enregistrée.",
+        EtatDemarrage::Inconnu => t("install.inscrit_inconnu"),
     };
-    format!(
-        "RustPiz a été copié dans {}{inscription}\n\n\
-         Il va se fermer puis se relancer depuis ce dossier ; l'exécutable actuel sera \
-         ensuite supprimé :\n{}",
-        chemin_cible(),
-        chemin_affichable(ancien)
-    )
+    tv("install.relance", &[("dossier", &chemin_cible()), ("inscription", &inscription), ("ancien", &chemin_affichable(ancien))])
 }
 
 /// Message d'échec du lancement depuis la cible (l'application continue).
 pub fn message_echec_lancement(detail: &str, nouvel_essai: bool) -> String {
-    format!(
-        "{}\n\nDétail : {}\n\nRustPiz continue depuis son emplacement actuel, dont l'exécutable est \
-         conservé. L'entrée de démarrage de Windows pointe vers {} : si le lancement reste bloqué \
-         (antivirus, Smart App Control, stratégie de sécurité), un démarrage depuis ce dossier \
-         échouera aussi.{}",
-        Etape::Lancement.description(),
-        detail.trim(),
-        chemin_cible(),
-        suite_echec(nouvel_essai)
-    )
+    tv("install.echec_lancement", &[("etape", &Etape::Lancement.description()), ("detail", detail.trim()), ("cible", &chemin_cible()), ("suite", &suite_echec(nouvel_essai))])
 }
 
 /// Tronque `texte` à `max` unités UTF-16 au plus (notification : 255),

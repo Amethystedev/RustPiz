@@ -72,12 +72,13 @@
 //! d'image ; puis E1), [`finaliser_relance`] après la fenêtre et l'icône (E2,
 //! fin de l'ancienne attendue, suppressions selon la règle, notification).
 
+use crate::traduction::tv;
 use std::cell::{Cell, RefCell};
 use std::os::windows::io::AsRawHandle;
 use std::process::Child;
 use std::time::{Duration, Instant};
 
-use windows::core::{w, PCWSTR};
+use windows::core::PCWSTR;
 use windows::Win32::Foundation::{
     CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, HWND, WAIT_ABANDONED, WAIT_OBJECT_0,
 };
@@ -247,7 +248,7 @@ fn boite_erreur(texte: &str) {
         MessageBoxW(
             None,
             PCWSTR(large.as_ptr()),
-            w!("RustPiz — Mise à jour"),
+            PCWSTR(crate::langue::large("titre.maj").as_ptr()),
             MB_OK | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND,
         );
     }
@@ -427,10 +428,7 @@ fn prealables(
             if f.identite.liens() != 1 {
                 return Err(Echec::new(
                     E,
-                    format!(
-                        "{cible} a d'autres noms (liens durs) : il n'est pas remplacé. Supprimez ses autres noms \
-                         (RustPiz fermé), puis relancez RustPiz"
-                    ),
+                    tv("install.liens_durs_aide", &[("cible", &cible.to_string())]),
                 ));
             }
         }
@@ -444,7 +442,7 @@ fn prealables(
                 return Err(Echec::new(E, ErreurFichier::CibleInvalide));
             }
             if f.identite.liens() != 1 {
-                return Err(Echec::new(E, format!("{cible} a d'autres noms (liens durs) : il n'est pas remplacé")));
+                return Err(Echec::new(E, tv("install.liens_durs", &[("cible", &cible.to_string())])));
             }
             // Anti-rétrogradation, sur la poignée tenue.
             let version = f.version().map_err(|e| Echec::new(E, e))?;
@@ -909,7 +907,7 @@ fn conclure_poignee(mut t: Transaction, issue: IssuePoignee, hwnd: HWND) {
         return;
     }
     logging::erreur(&format!("Mise à jour : v{} n'a pas démarré : {}.", t.vers, raison_poignee(d)));
-    echouer(t, hwnd, PhaseRetour::Poignee, |t| message_echec_demarrage(t.de, t.vers, raison_poignee(d), t.sort_echec));
+    echouer(t, hwnd, PhaseRetour::Poignee, |t| message_echec_demarrage(t.de, t.vers, &raison_poignee(d), t.sort_echec));
 }
 
 // --- Fin de main : poignée de main restante, gardien -----------------------
@@ -1085,10 +1083,7 @@ fn restaurer_et_relancer(mut t: Transaction, sonde: Option<MutexTenu>) {
             Err(e) => {
                 logging::erreur(&format!("Mise à jour (gardien) : relance de {chemin} impossible ({e})."));
                 if bilan.reussi() && !fin_session_constatee() {
-                    boite_erreur(&format!(
-                        "La mise à jour vers RustPiz v{vers} n'a pas démarré ; v{de} a été restaurée mais n'a pas pu \
-                         être relancée ({e}).\n\nLancez-la vous-même : {chemin}\n\nDétails dans journal.log."
-                    ));
+                    boite_erreur(&tv("maj.non_relancee", &[("vers", &vers.to_string()), ("de", &de.to_string()), ("erreur", &e.to_string()), ("chemin", &chemin.to_string())]));
                 }
             }
         }

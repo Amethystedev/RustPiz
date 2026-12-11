@@ -6,6 +6,7 @@
 //! enregistrés sur la fenêtre de message cachée. Lors de l'appui, Windows
 //! envoie un message `WM_HOTKEY` à cette fenêtre.
 
+use crate::traduction::tv;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
@@ -60,9 +61,7 @@ pub unsafe fn enregistrer(hwnd: HWND, raccourcis: &Raccourcis) {
                             "Impossible d'enregistrer le raccourci « {texte} » : {e}. \
                              Il est peut-être déjà utilisé par une autre application."
                         ));
-                        crate::tray::notifier(&format!(
-                            "Raccourci déjà utilisé par une autre application : {texte}"
-                        ));
+                        crate::tray::notifier(&tv("notif.raccourci_pris", &[("raccourci", &texte.to_string())]));
                     }
                 }
             }

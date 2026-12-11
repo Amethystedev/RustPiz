@@ -5,6 +5,14 @@ Les nouveautés et les corrections de RustPiz, de la version la plus récente à
 Les versions marquées « non publiée » n'ont pas fait l'objet d'un téléchargement séparé :
 leurs changements sont inclus dans la version publiée suivante.
 
+## 0.12.0 — 11 décembre 2026
+
+### Nouveautés
+
+* RustPiz parle français et anglais : il suit la langue de Windows, et le choix se fait dans la section « Options » des Paramètres.
+* Les traductions se mettent à jour toutes seules au démarrage, depuis GitHub, sans attendre une nouvelle version. La désactivation de la recherche de mises à jour les désactive aussi.
+* Chacun peut proposer une nouvelle langue : voir la rubrique « Langues » de la documentation.
+
 ## 0.11.0 — 10 décembre 2026
 
 ### Nouveautés
@@ -30,7 +38,7 @@ leurs changements sont inclus dans la version publiée suivante.
 
 ### Changements
 
-* Mise à jour d'une bibliothèque tierce (serde\_json 1.0.157) à la suite d'avis de sécurité.
+* Mise à jour d'une bibliothèque tierce (serde_json 1.0.157) à la suite d'avis de sécurité.
 
 Après la mise à jour, si le thème de la barre des tâches n'est pas appliqué, redémarrez l'Explorateur en laissant RustPiz lancé.
 
@@ -56,7 +64,7 @@ Après la mise à jour, si le thème de la barre des tâches n'est pas appliqué
 
 ### Corrections
 
-* Les listes d'exclusions du fichier `config.toml` (`exclusions\_classes`, `exclusions\_processus`) étaient ignorées. Dans les fichiers existants, leurs entrées sont désormais lues et ajoutées aux exclusions en vigueur.
+* Les listes d'exclusions du fichier `config.toml` (`exclusions_classes`, `exclusions_processus`) étaient ignorées. Dans les fichiers existants, leurs entrées sont désormais lues et ajoutées aux exclusions en vigueur.
 
 ## 0.8.1 — 29 novembre 2026
 
@@ -68,7 +76,7 @@ Après la mise à jour, si le thème de la barre des tâches n'est pas appliqué
 
 ### Nouveautés
 
-* Mise à jour automatique : au démarrage, RustPiz propose les versions plus récentes publiées sur GitHub et les installe dans `C:\\scripts\\RustPiz.exe`.
+* Mise à jour automatique : au démarrage, RustPiz propose les versions plus récentes publiées sur GitHub et les installe dans `C:\scripts\RustPiz.exe`.
 
 ## 0.7.2 — non publiée
 
@@ -80,7 +88,7 @@ Après la mise à jour, si le thème de la barre des tâches n'est pas appliqué
 
 ### Nouveautés
 
-* « Lancer au démarrage » agit réellement : RustPiz s'installe dans `C:\\scripts\\RustPiz.exe` et démarre avec Windows.
+* « Lancer au démarrage » agit réellement : RustPiz s'installe dans `C:\scripts\RustPiz.exe` et démarre avec Windows.
 * La section « À propos » affiche le chemin de l'exécutable, avec un lien pour le copier.
 
 ### Corrections

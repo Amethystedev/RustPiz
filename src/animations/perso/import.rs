@@ -20,6 +20,8 @@
 //! les messages du compilateur y sont mis sur une ligne et tronqués
 //! (`texte_journal`).
 
+use rustpiz_rpfx::ErreurPaquet;
+use crate::traduction::{t, tv};
 use std::fmt;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -121,6 +123,74 @@ impl fmt::Display for ErreurImport {
 }
 
 impl std::error::Error for ErreurImport {}
+
+impl ErreurImport {
+    /// Motif dans la langue de l'interface. Les détails destinés aux auteurs
+    /// d'effets (manifeste, shader, système) restent en français.
+    pub fn message_traduit(&self) -> String {
+        let un = |cle: &str, v: &str| tv(cle, &[("detail", v)]);
+        match self {
+            ErreurImport::Fichier(m) => un("rpfx.fichier_refuse", m),
+            ErreurImport::Effet(e) => un("rpfx.effet_refuse", &message_effet(e)),
+            ErreurImport::CompilateurIndisponible(m) => un("rpfx.compilateur_absent", m),
+            ErreurImport::Compilation(m) => un("rpfx.compilation", m),
+            ErreurImport::Bytecode(n) => tv(
+                "rpfx.bytecode",
+                &[("detail", &n.to_string()), ("max", &BYTECODE_MAX.to_string())],
+            ),
+            ErreurImport::CompilationTropLongue(ms) => tv(
+                "rpfx.compilation_longue",
+                &[("detail", &ms.to_string()), ("max", &COMPILATION_MAX_MS.to_string())],
+            ),
+            ErreurImport::CompilateurOccupe => t("rpfx.compilateur_occupe"),
+            ErreurImport::Empreinte(m) => un("rpfx.empreinte", m),
+            ErreurImport::Limite => un("rpfx.limite", &EFFETS_MAX.to_string()),
+            ErreurImport::Ecriture(m) => un("rpfx.installation", m),
+            ErreurImport::Suppression(m) => un("rpfx.suppression", m),
+        }
+    }
+}
+
+/// Refus d'un paquet : les motifs d'archive sont traduits, ceux du manifeste
+/// et du shader restent ceux du format.
+fn message_effet(e: &ErreurEffet) -> String {
+    let ErreurEffet::Paquet(p) = e else { return e.to_string() };
+    use ErreurPaquet as P;
+    let un = |cle: &str, v: &str| tv(cle, &[("detail", v)]);
+    match p {
+        P::TropGros { taille, max } => {
+            tv("zip.trop_gros", &[("detail", &taille.to_string()), ("max", &max.to_string())])
+        }
+        P::PasUnZip => t("zip.pas_un_zip"),
+        P::Zip64 => t("zip.zip64"),
+        P::MultiDisque => t("zip.multi"),
+        P::TropDEntrees(n) => un("zip.trop_d_entrees", &n.to_string()),
+        P::NomInvalide(n) => un("zip.nom_invalide", n),
+        P::EntreeInattendue(n) => un("zip.inattendu", n),
+        P::Dossier(n) => un("zip.dossier", n),
+        P::Doublon(n) => un("zip.doublon", n),
+        P::LienSymbolique(n) => un("zip.lien", n),
+        P::Chiffre(n) => un("zip.chiffre", n),
+        P::Methode { nom, methode } => {
+            tv("zip.methode", &[("detail", nom), ("methode", &methode.to_string())])
+        }
+        P::TailleEntree { nom, taille, max } => tv(
+            "zip.taille",
+            &[("detail", nom), ("taille", &taille.to_string()), ("max", &max.to_string())],
+        ),
+        P::Annexe(n) => un("zip.annexe", n),
+        P::Ratio(n) => un("zip.ratio", n),
+        P::Chevauchement => t("zip.chevauchement"),
+        P::EnTeteLocal(n) => un("zip.en_tete", n),
+        P::Tronque(n) => un("zip.tronque", n),
+        P::Decompression(n) => un("zip.decompression", n),
+        P::Crc(n) => un("zip.crc", n),
+        P::TotalDecompresse => t("zip.total"),
+        P::ApercuInvalide => t("zip.apercu"),
+        P::SansManifeste => t("zip.sans_manifeste"),
+        P::Utf8(n) => un("zip.utf8", n),
+    }
+}
 
 impl From<ErreurEffet> for ErreurImport {
     fn from(e: ErreurEffet) -> Self {

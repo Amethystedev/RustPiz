@@ -33,6 +33,7 @@
 //! est restaurée par « Quitter » (sonde bornée à 200 ms), par une activation
 //! puis désactivation, ou par le redémarrage de l'Explorateur.
 
+use crate::traduction::Message;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Condvar, Mutex};
@@ -140,12 +141,12 @@ fn oublier_notification() {
 }
 
 /// Journalise toujours, notifie une seule fois par message distinct.
-fn signaler_une_fois(message: &str) {
+fn signaler_une_fois(message: &Message) {
     logging::avertir(&format!("Barre : {message}"));
     let mut garde = DERNIERE_NOTIF.lock().unwrap_or_else(|e| e.into_inner());
-    if garde.as_deref() != Some(message) {
-        *garde = Some(message.to_owned());
-        crate::tray::notifier_arriere_plan(message);
+    if garde.as_deref() != Some(&**message) {
+        *garde = Some(message.to_string());
+        crate::tray::notifier_arriere_plan(message.local());
     }
 }
 
@@ -365,21 +366,21 @@ fn boucle_worker(reception: Receiver<Tache>) {
 enum Echec {
     /// Arrêt demandé : rien n'est mémorisé ni notifié.
     Interrompu,
-    Panne { nature: Nature, message: String },
+    Panne { nature: Nature, message: Message },
 }
 
 impl Echec {
-    fn passager(message: impl Into<String>) -> Self {
+    fn passager(message: Message) -> Self {
         Echec::Panne {
             nature: Nature::Passager,
-            message: message.into(),
+            message,
         }
     }
 
-    fn durable(message: impl Into<String>) -> Self {
+    fn durable(message: Message) -> Self {
         Echec::Panne {
             nature: Nature::Durable,
-            message: message.into(),
+            message,
         }
     }
 }
@@ -413,7 +414,7 @@ struct Orchestrateur {
     barre_attendue: Option<u32>,
     /// Suspect fort relevé au dernier examen d'explorer (DLL runtime de
     /// RustHawk chargée) : cité si l'abonnement à l'arbre visuel échoue.
-    suspect_fort: Option<String>,
+    suspect_fort: Option<Message>,
 }
 
 impl Orchestrateur {
@@ -433,10 +434,13 @@ impl Orchestrateur {
 
     /// Message utilisateur d'un échec d'`AdviseVisualTreeChange`, complété du
     /// suspect fort éventuel.
-    fn message_advise(&self, message: &str) -> String {
+    fn message_advise(&self, message: &Message) -> Message {
         match &self.suspect_fort {
-            Some(suspect) => format!("thème non appliqué : {message} ; {suspect}"),
-            None => format!("thème non appliqué : {message}"),
+            Some(suspect) => Message::compose(
+                "barre.theme_non_applique_suspect",
+                &[("message", message), ("suspect", suspect)],
+            ),
+            None => Message::compose("barre.theme_non_applique", &[("message", message)]),
         }
     }
 
@@ -512,10 +516,7 @@ impl Orchestrateur {
         // déjà vivante (abonnement acquis) reste pilotable (miniatures).
         if let Some(conflit) = examen.and_then(|e| e.conflit) {
             if decision::conflit_bloque(action) {
-                return Err(Echec::durable(format!(
-                    "fonction indisponible : {conflit} utilise déjà les diagnostics XAML (un seul \
-                     consommateur par processus). Quittez-le puis redémarrez l'Explorateur."
-                )));
+                return Err(Echec::durable(Message::compose("barre.conflit", &[("conflit", &conflit)])));
             }
             logging::avertir(&format!(
                 "Barre : {conflit} détecté dans explorer, mais la session RustPiz est déjà vivante : \
@@ -555,8 +556,9 @@ impl Orchestrateur {
             return Ok(None);
         };
         if build != 0 && build < BUILD_MIN_BARRE {
-            return Err(Echec::durable(format!(
-                "thème ignoré : Windows 11 (build {BUILD_MIN_BARRE}+) requis (build {build})."
+            return Err(Echec::durable(Message::nouveau(
+                "barre.theme_build",
+                &[("min", &BUILD_MIN_BARRE.to_string()), ("build", &build.to_string())],
             )));
         }
         match decision::compiler_theme_pour_build(id, build) {
@@ -566,7 +568,10 @@ impl Orchestrateur {
                 }
                 Ok(Some(theme))
             }
-            Err(message) => Err(Echec::durable(format!("thème « {id} » invalide : {message}"))),
+            Err(message) => Err(Echec::durable(Message::nouveau(
+                "barre.theme_invalide",
+                &[("id", &id.to_string()), ("message", &message.to_string())],
+            ))),
         }
     }
 
@@ -582,14 +587,18 @@ impl Orchestrateur {
             return Ok(None);
         };
         if build != 0 && build < BUILD_MIN_MINIATURES {
-            return Err(Echec::durable(format!(
-                "miniatures ignorées : build {BUILD_MIN_MINIATURES}+ requis (build {build})."
+            return Err(Echec::durable(Message::nouveau(
+                "barre.miniatures_build",
+                &[("min", &BUILD_MIN_MINIATURES.to_string()), ("build", &build.to_string())],
             )));
         }
         match injection::resoudre_hook_miniatures(pid, decision::config_miniatures(taille)) {
             Ok(hook) => Ok(Some(hook)),
             Err(_) if arret_demande() => Err(Echec::Interrompu),
-            Err(message) => Err(Echec::passager(format!("miniatures indisponibles : {message}"))),
+            Err(message) => Err(Echec::passager(Message::nouveau(
+                "barre.miniatures_indisponibles",
+                &[("message", &message.to_string())],
+            ))),
         }
     }
 
@@ -627,7 +636,10 @@ impl Orchestrateur {
                 Ok(())
             }
             Err(_) if arret_demande() => Err(Echec::Interrompu),
-            Err(message) => Err(Echec::passager(format!("miniatures : {message}"))),
+            Err(message) => Err(Echec::passager(Message::nouveau(
+                "barre.miniatures_erreur",
+                &[("message", &message.to_string())],
+            ))),
         }
     }
 
@@ -641,7 +653,7 @@ impl Orchestrateur {
         // Échecs partiels : signalés ; s'il ne reste rien d'applicable, la
         // session est laissée restaurée et l'échec global est durable
         // seulement si toutes ses causes le sont.
-        let mut causes: Vec<(Nature, String)> = Vec::new();
+        let mut causes: Vec<(Nature, Message)> = Vec::new();
         let theme = match theme {
             Ok(theme) => theme.unwrap_or_default(),
             Err(Echec::Panne { nature, message }) => {
@@ -667,13 +679,10 @@ impl Orchestrateur {
                 Nature::Passager
             };
             let message = if causes.is_empty() {
-                "rien d'applicable, session laissée restaurée.".to_owned()
+                Message::nouveau("barre.rien", &[])
             } else {
-                causes
-                    .into_iter()
-                    .map(|(_, m)| m)
-                    .collect::<Vec<_>>()
-                    .join(" ; ")
+                let messages: Vec<Message> = causes.into_iter().map(|(_, m)| m).collect();
+                Message::joindre(&messages, " ; ")
             };
             return Err(Echec::Panne { nature, message });
         }
@@ -704,12 +713,12 @@ impl Orchestrateur {
         ));
 
         let dll = injection::deployer_dll()
-            .map_err(|m| Echec::passager(format!("déploiement DLL impossible : {m}")))?;
+            .map_err(|m| Echec::passager(Message::nouveau("barre.deploiement", &[("message", &m.to_string())])))?;
         let config = decision::config_active(theme, hook);
         let json = decision::serialiser_active(&config)
-            .map_err(|m| Echec::durable(format!("active.json illisible : {m}")))?;
+            .map_err(|m| Echec::durable(Message::nouveau("barre.active_illisible", &[("message", &m.to_string())])))?;
         injection::ecrire_active_json(&json)
-            .map_err(|m| Echec::passager(format!("active.json non écrit : {m}")))?;
+            .map_err(|m| Echec::passager(Message::nouveau("barre.active_non_ecrit", &[("message", &m.to_string())])))?;
 
         let sac = injection::smart_app_control_actif();
         if sac {
@@ -733,9 +742,9 @@ impl Orchestrateur {
             Err(_) if arret_demande() => return Err(Echec::Interrompu),
             Err(message) => {
                 self.applique = None;
-                return Err(Echec::passager(format!(
-                    "la session précédente n'a pas pu être arrêtée ({message}) : nouvelle \
-                     injection reportée"
+                return Err(Echec::passager(Message::nouveau(
+                    "barre.session_precedente",
+                    &[("message", &message.to_string())],
                 )));
             }
         }
@@ -753,14 +762,13 @@ impl Orchestrateur {
             self.applique = None;
             verifier_arret()?;
             let bloque = sac || erreur.code.is_some_and(politique::code_bloque_par_politique);
-            let message = format!(
-                "injection dans explorer refusée : {} ({})",
-                erreur.message,
-                if bloque {
-                    "bloquée par Smart App Control / WDAC"
-                } else {
-                    "droits ou état d'explorer ?"
-                }
+            let raison = Message::nouveau(
+                if bloque { "barre.injection_bloquee" } else { "barre.injection_droits" },
+                &[],
+            );
+            let message = Message::compose(
+                "barre.injection_refusee",
+                &[("erreur", &Message::brut(erreur.message.to_string())), ("raison", &raison)],
             );
             return Err(if bloque {
                 Echec::durable(message)
@@ -772,7 +780,10 @@ impl Orchestrateur {
             self.applique = None;
             verifier_arret()?;
             let _ = tube::arreter_session(pid);
-            return Err(Echec::passager(format!("runtime non démarré : {message}")));
+            return Err(Echec::passager(Message::nouveau(
+                "barre.runtime",
+                &[("message", &message.to_string())],
+            )));
         }
         // L'arbre existant est rejoué de façon asynchrone après Advise :
         // attente avant de lire le rapport (tranches de 250 ms, interrompues
@@ -803,9 +814,7 @@ impl Orchestrateur {
                 journaliser_bilan(&rapport, &attendu, &quand);
                 let _ = tube::arreter_session(pid);
                 self.applique = None;
-                Err(Echec::durable(
-                    "trop d'échecs d'écriture (disjoncteur) : état d'origine restauré.",
-                ))
+                Err(Echec::durable(Message::nouveau("barre.disjoncteur", &[])))
             }
             Ok(Some(rapport)) => {
                 let bilan = journaliser_bilan(&rapport, &attendu, &quand);
@@ -814,10 +823,7 @@ impl Orchestrateur {
                     // démarré. On arrête tout et on réessaie plus tard.
                     let _ = tube::arreter_session(pid);
                     self.applique = None;
-                    return Err(Echec::passager(
-                        "une ancienne session répondait à la place de la nouvelle : arrêtée, \
-                         nouvel essai prévu",
-                    ));
+                    return Err(Echec::passager(Message::nouveau("barre.ancienne_session", &[])));
                 }
                 if let Some(message) = &bilan.advise_echoue {
                     let texte = self.message_advise(message);
@@ -827,12 +833,12 @@ impl Orchestrateur {
                         // 10 min puis abandon : jamais de boucle).
                         let _ = tube::arreter_session(pid);
                         self.applique = None;
-                        return Err(Echec::passager(format!("{texte} — session arrêtée")));
+                        return Err(Echec::passager(Message::compose("barre.session_arretee", &[("texte", &texte)])));
                     }
                     // Miniatures actives : la session est conservée, le thème
                     // est en échec (notification unique).
                     self.noter_succes(pid, voulu);
-                    signaler_une_fois(&format!("{texte} (miniatures conservées)"));
+                    signaler_une_fois(&Message::compose("barre.miniatures_conservees", &[("texte", &texte)]));
                     logging::avertir(&format!(
                         "Barre appliquée PARTIELLEMENT : miniatures {miniatures_effectives} ; thème \
                          {theme_effectif} EN ÉCHEC (abonnement à l'arbre visuel refusé)."
@@ -867,14 +873,13 @@ impl Orchestrateur {
             Ok(None) => {
                 self.applique = None;
                 Err(Echec::passager(
-                    "rapport indisponible : la session s'est terminée juste après l'injection \
-                     (voir runtime.log)",
+                    Message::nouveau("barre.rapport_termine", &[]),
                 ))
             }
             Err(_) if arret_demande() => Err(Echec::Interrompu),
             Err(message) => {
                 self.applique = None;
-                Err(Echec::passager(format!("rapport d'état indisponible : {message}")))
+                Err(Echec::passager(Message::nouveau("barre.rapport_indisponible", &[("message", &message.to_string())])))
             }
         }
     }
@@ -988,20 +993,19 @@ impl Orchestrateur {
                     Nature::Passager,
                     self.maintenant_ms(),
                 );
-                signaler_une_fois(&format!("{texte} — session arrêtée"));
+                signaler_une_fois(&Message::compose("barre.session_arretee", &[("texte", &texte)]));
                 logging::info(&format!("Barre : {}", suite.decrire()));
                 return false;
             }
-            signaler_une_fois(&format!("{texte} (miniatures conservées)"));
+            signaler_une_fois(&Message::compose("barre.miniatures_conservees", &[("texte", &texte)]));
             return rapport.tripped;
         }
         // Abonnement acquis (ou sans objet) : l'application est confirmée.
         self.reessais.noter_succes(pid, voulu);
         if bilan.theme_sans_effet && !rapport.tripped {
-            signaler_une_fois(&format!(
-                "le thème « {} » ne s'applique pas (aucun élément stylé ou aucune valeur appliquée) : \
-                 voir journal.log et runtime.log",
-                attendu.nom_theme
+            signaler_une_fois(&Message::nouveau(
+                "barre.theme_sans_effet",
+                &[("theme", &attendu.nom_theme.to_string())],
             ));
         } else if !bilan.theme_sans_effet && attendu.regles > 0 && !rapport.tripped {
             logging::info("Barre : thème confirmé appliqué à la relecture.");
@@ -1028,10 +1032,10 @@ impl Orchestrateur {
                 let suite = self
                     .reessais
                     .noter_echec(pid, voulu, Nature::Durable, self.maintenant_ms());
-                signaler_une_fois(&format!(
-                    "session perdue {} fois : intégration suspendue ({})",
-                    politique::MAX_PERTES_SESSION,
-                    suite.decrire()
+                logging::info(&format!("Barre : {}", suite.decrire()));
+                signaler_une_fois(&Message::nouveau(
+                    "barre.session_perdue",
+                    &[("nombre", &politique::MAX_PERTES_SESSION.to_string())],
                 ));
             }
             return;
@@ -1054,11 +1058,7 @@ impl Orchestrateur {
                 let suite = self
                     .reessais
                     .noter_echec(pid, voulu, Nature::Durable, self.maintenant_ms());
-                signaler_une_fois(
-                    "trop d'échecs d'écriture (disjoncteur) : état d'origine restauré, \
-                     fonction désactivée jusqu'à un changement de réglage ou un redémarrage de \
-                     l'Explorateur.",
-                );
+                signaler_une_fois(&Message::nouveau("barre.disjoncteur_definitif", &[]));
                 logging::info(&format!("Barre : {}", suite.decrire()));
             }
         }

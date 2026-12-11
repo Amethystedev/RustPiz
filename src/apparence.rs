@@ -62,12 +62,12 @@ impl ModeCouleur {
     }
 
     /// Libellé affiché dans la liste déroulante.
-    pub fn libelle(self) -> &'static str {
-        match self {
-            ModeCouleur::Sombre => "Mode sombre",
-            ModeCouleur::Clair => "Mode clair",
-            ModeCouleur::Systeme => "Mode du système",
-        }
+    pub fn libelle(self) -> String {
+        crate::traduction::t(match self {
+            ModeCouleur::Sombre => "options.mode_sombre",
+            ModeCouleur::Clair => "options.mode_clair",
+            ModeCouleur::Systeme => "options.mode_systeme",
+        })
     }
 
     /// Position dans [`ModeCouleur::TOUS`].

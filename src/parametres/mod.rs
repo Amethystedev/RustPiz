@@ -124,6 +124,7 @@ mod controles;
 mod defilement;
 mod dessin;
 mod disposition;
+mod drapeaux;
 mod effets_perso;
 mod habillage;
 mod icones;
@@ -207,6 +208,8 @@ thread_local! {
     /// que la liste déroulante ; `liste_effets`), lus par « Valider » /
     /// « Tester » (v0.9.0).
     static ENTREES_EFFETS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// Codes de la liste des langues (même index que la liste déroulante).
+    static ENTREES_LANGUES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     /// Import ou suppression d'effet perso en cours (boîtes modales :
     /// anti-réentrance, v0.9.0).
     static IMPORT_EN_COURS: Cell<bool> = const { Cell::new(false) };
@@ -328,7 +331,7 @@ unsafe fn calculer_disposition(dpi: u32, hauteur_client_max: i32) -> (Dispositio
         Some(g) => g,
         None => &secours,
     };
-    let largeur_max_libelle = Section::TOUTES.iter().map(|s| m.largeur(s.libelle())).max().unwrap_or(0);
+    let largeur_max_libelle = Section::TOUTES.iter().map(|s| m.largeur(&s.libelle())).max().unwrap_or(0);
     let mesures = Mesures {
         dpi,
         largeur_max_libelle,
@@ -447,10 +450,11 @@ unsafe fn creer_fenetre() -> windows::core::Result<HWND> {
         logging::avertir("Paramètres : écran trop petit, la fenêtre dépasse la zone de travail.");
     }
 
+    let titre = large(&crate::traduction::t("params.titre"));
     let hwnd = CreateWindowExW(
         WINDOW_EX_STYLE(0),
         CLASSE,
-        w!("RustPiz — Paramètres"),
+        PCWSTR(titre.as_ptr()),
         style,
         x,
         y,
@@ -580,7 +584,7 @@ unsafe fn peindre_fenetre(hwnd: HWND, hdc: HDC, zone: RECT) {
     remplir(tampon.hdc, client, p.fond_contenu);
     if let Some(d) = disposition_courante() {
         remplir(tampon.hdc, d.barre, p.fond_barre);
-        ecrire(tampon.hdc, section_courante().libelle(), d.titre, p.texte, polices().titre.h, UNE_LIGNE);
+        ecrire(tampon.hdc, &section_courante().libelle(), d.titre, p.texte, polices().titre.h, UNE_LIGNE);
         remplir(tampon.hdc, d.filet_titre, p.separateur);
         remplir(tampon.hdc, d.filet_pied, p.separateur);
         let cadres = CADRES.with(|c| c.get());

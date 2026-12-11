@@ -82,6 +82,9 @@ pub(super) const ID_FAVORIS: i32 = 3612;
 pub(super) const ID_BT_FAVORI_AJOUTER: i32 = 3613;
 pub(super) const ID_BT_FAVORI_RETIRER: i32 = 3614;
 pub(super) const ID_BT_ACCENT_DEFAUT: i32 = 3615;
+// Langue de l'interface (section Options).
+pub(super) const ID_LBL_LANGUE: i32 = 3616;
+pub(super) const ID_CB_LANGUE: i32 = 3617;
 // Page 7 : à propos (v0.7.0).
 pub(super) const ID_APROPOS: i32 = 3701;
 pub(super) const ID_LIEN_GITHUB: i32 = 3702;
@@ -140,6 +143,8 @@ pub(super) const PAGES: [&[i32]; 7] = [
     &[
         ID_LBL_MODE,
         ID_CB_MODE,
+        ID_LBL_LANGUE,
+        ID_CB_LANGUE,
         ID_NOTE_MODE,
         ID_LBL_ACCENT,
         ID_ROUE_ACCENT,
@@ -184,7 +189,7 @@ pub(super) const BASCULES: [i32; 8] = [
 pub(super) const CURSEURS: [i32; 3] = [ID_TB_OPACITE, ID_TB_JELLY, ID_TB_MINIATURES];
 
 /// Listes déroulantes (owner-draw).
-pub(super) const LISTES: [i32; 4] = [ID_CB_DWM, ID_CB_EFFET, ID_CB_THEME, ID_CB_MODE];
+pub(super) const LISTES: [i32; 5] = [ID_CB_DWM, ID_CB_EFFET, ID_CB_THEME, ID_CB_MODE, ID_CB_LANGUE];
 
 /// Liens de la section « À propos » : « Journal des modifications » (éditeur
 /// de texte) et « Copier le chemin » (presse-papiers), chacun seul dans son

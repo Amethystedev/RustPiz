@@ -44,8 +44,10 @@ use super::dessin::{
     UNE_LIGNE,
 };
 use super::disposition::Rect;
+use super::drapeaux;
 use super::icones::Icone;
-use super::ids::sans_defaut;
+use super::ids::{sans_defaut, ID_CB_LANGUE};
+use super::pages::code_langue_liste;
 use super::vectoriel::{pt, CouleurA, Forme, Toile};
 use super::vue_page;
 use crate::logging;
@@ -468,11 +470,31 @@ unsafe fn peindre_liste(hwnd: HWND, hdc: HDC) {
     let index = SendMessageW(hwnd, CB_GETCURSEL, None, None).0;
     if let Ok(index) = usize::try_from(index) {
         let texte = texte_element(hwnd, index);
+        let zone = place_drapeau(tampon.hdc, GetDlgCtrlID(hwnd), index, zone);
         ecrire(tampon.hdc, &texte, zone, p.texte, polices().normale.h, UNE_LIGNE);
     }
     let zc = Rect::new(l - marge - chevron, (h - chevron) / 2, l - marge, (h - chevron) / 2 + chevron);
     icone(tampon.hdc, Icone::Chevron, zc, p.texte_secondaire);
     tampon.copier(hdc, 0, 0);
+}
+
+/// Liste des langues : dessine le drapeau de l'entrée `index` au début de
+/// `zone` et renvoie la place restant au texte (alignée même sans drapeau).
+/// Autres listes : `zone` inchangée.
+unsafe fn place_drapeau(hdc: HDC, id: i32, index: usize, zone: Rect) -> Rect {
+    if id != ID_CB_LANGUE {
+        return zone;
+    }
+    let (l, h) = (px(drapeaux::LARGEUR), px(drapeaux::HAUTEUR));
+    let code = code_langue_liste(index).unwrap_or_default();
+    if let Some(toile) = drapeaux::toile(&code, l as u32, h as u32) {
+        let haut = zone.haut + (zone.bas - zone.haut - h) / 2;
+        peindre_toile(hdc, &toile, zone.gauche, haut);
+        // Filet : le blanc des bords reste visible sur un fond clair.
+        let cadre = Rect::new(zone.gauche, haut, zone.gauche + l, haut + h);
+        anneau(hdc, cadre, 0, trait_fin(), CouleurA::opaque(palette().bord));
+    }
+    Rect::new(zone.gauche + l + px(8), zone.haut, zone.droite, zone.bas)
 }
 
 /// `WM_MEASUREITEM` d'une liste déroulante (reçu PENDANT `CreateWindowExW` :
@@ -516,6 +538,7 @@ pub(super) unsafe fn dessiner_element_liste(d: &DRAWITEMSTRUCT) -> bool {
         }
         let texte = texte_element(d.hwndItem, d.itemID as usize);
         let zone_texte = Rect::new(px(12), 0, l - px(8), h);
+        let zone_texte = place_drapeau(tampon.hdc, d.CtlID as i32, d.itemID as usize, zone_texte);
         ecrire(tampon.hdc, &texte, zone_texte, p.texte, polices().normale.h, UNE_LIGNE);
     }
     tampon.copier(d.hDC, zone.gauche, zone.haut);

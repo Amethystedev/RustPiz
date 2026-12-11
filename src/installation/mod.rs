@@ -55,11 +55,13 @@ mod registre;
 mod relance;
 mod transaction;
 
+use crate::langue;
+use crate::traduction::{t, tv};
 use std::cell::{Cell, RefCell};
 use std::fmt;
 use std::path::PathBuf;
 
-use windows::core::{w, PCWSTR};
+use windows::core::PCWSTR;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, WPARAM};
 use windows::Win32::System::Threading::{GetCurrentProcessId, ReleaseMutex};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -313,11 +315,7 @@ fn echec_fichier(e: ErreurFichier) -> Echec {
     };
     let mut detail = e.to_string();
     if etape == Etape::Remplacement && e.fichier_utilise() {
-        detail.push_str(&format!(
-            "\n{} est peut-être utilisé par un autre programme ou par RustPiz lancé dans une \
-             autre session : fermez-le puis réessayez.",
-            chemin_cible()
-        ));
+        detail.push_str(&tv("install.utilise", &[("cible", &chemin_cible())]));
     }
     Echec::new(etape, detail)
 }
@@ -588,7 +586,7 @@ pub fn verifier_au_lancement(intention: bool) -> IssueLancement {
                 garde,
                 Echec::new(
                     Etape::Registre,
-                    format!("entrée de démarrage illisible, rien n'a été écrit. {raison}"),
+                    tv("install.entree_illisible", &[("raison", &raison.to_string())]),
                 ),
             );
         }
@@ -662,9 +660,7 @@ pub fn verification_maj_permise() -> bool {
 /// l'échec d'une mise à jour.
 pub fn texte_echec_maj() -> Option<String> {
     match ORIGINE.with(|o| o.get()) {
-        Origine::EchecMaj { de, vers } => Some(format!(
-            "La mise à jour vers v{vers} n'a pas démarré ; v{de} restaurée. Voir journal.log."
-        )),
+        Origine::EchecMaj { de, vers } => Some(tv("maj.notif_restauree", &[("vers", &vers.to_string()), ("de", &de.to_string())])),
         _ => None,
     }
 }
@@ -717,7 +713,7 @@ pub fn executer_echec_lancement(hwnd: HWND) {
         boite(
             None,
             &e.message(),
-            w!("RustPiz — Lancer au démarrage"),
+            PCWSTR(langue::large("titre.lancer").as_ptr()),
             MB_OK | MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST,
         );
     }
@@ -743,7 +739,7 @@ pub fn afficher_echec(parent: HWND, e: &Echec) {
         boite(
             parent,
             &e.message(),
-            w!("RustPiz — Lancer au démarrage"),
+            PCWSTR(langue::large("titre.lancer").as_ptr()),
             MB_OK | MB_ICONERROR | MB_SETFOREGROUND,
         );
     }
@@ -769,12 +765,9 @@ fn abandonner_relance(raison: &str) {
     if fenetre_detruite(hwnd) {
         return;
     }
-    let essai = if nouvel_essai_prevu() { " Nouvel essai au prochain lancement." } else { "" };
+    let essai = if nouvel_essai_prevu() { t("install.essai_prochain") } else { String::new() };
     tray::notifier(&tronquer_utf16(
-        &format!(
-            "Relance impossible : RustPiz continue ici. Copie dans C:\\scripts et entrée de \
-             démarrage en place.{essai} Voir journal.log."
-        ),
+        &tv("install.relance_impossible", &[("essai", &essai)]),
         255,
     ));
     tray::appliquer_barre_differee();
@@ -808,7 +801,7 @@ pub fn executer_relance(hwnd: HWND) {
         boite(
             None,
             &message_relance(&r.arguments.ancien, r.demarrage),
-            w!("RustPiz — Installation dans C:\\scripts"),
+            PCWSTR(langue::large("titre.installation").as_ptr()),
             MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND | MB_TOPMOST,
         );
     }
@@ -838,7 +831,7 @@ pub fn executer_relance(hwnd: HWND) {
                 boite(
                     None,
                     &message_echec_lancement(&e.to_string(), nouvel_essai_prevu()),
-                    w!("RustPiz — Lancer au démarrage"),
+                    PCWSTR(langue::large("titre.lancer").as_ptr()),
                     MB_OK | MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST,
                 );
             }
@@ -993,10 +986,10 @@ pub fn finaliser_relance(recue: RelanceRecue, demarrage_complet: bool) -> String
     let affichage = chemin_affichable(&ancien).into_owned();
     let conserve = |raison: &str| {
         logging::avertir(&format!("Relance : ancien exécutable conservé ({affichage}) : {raison}."));
-        format!("Installé dans {DOSSIER_CIBLE}. Ancien exécutable conservé : {affichage} ({raison}).")
+        tv("install.ancien_conserve", &[("dossier", DOSSIER_CIBLE), ("chemin", &affichage), ("raison", raison)])
     };
     if !demarrage_complet {
-        return conserve("démarrage incomplet : icône de notification absente au premier essai");
+        return conserve(&t("install.demarrage_incomplet"));
     }
     // Ancienne instance encore en cours au bout de son attente : le mutex a
     // été obtenu depuis, mais la suppression exige de constater la fin du
@@ -1019,11 +1012,11 @@ pub fn finaliser_relance(recue: RelanceRecue, demarrage_complet: bool) -> String
     match fichiers::supprimer_ancien_si_sur(&ancien, &courant) {
         Ok(IssueSuppression::Supprime) => {
             logging::info(&format!("Relance : ancien exécutable supprimé ({affichage})."));
-            format!("Installé dans {DOSSIER_CIBLE}, ancien exécutable supprimé.")
+            tv("install.ancien_supprime", &[("dossier", DOSSIER_CIBLE)])
         }
         Ok(IssueSuppression::DejaAbsent) => {
             logging::info(&format!("Relance : ancien exécutable déjà absent ({affichage})."));
-            format!("Installé dans {DOSSIER_CIBLE} (ancien exécutable déjà absent).")
+            tv("install.ancien_absent", &[("dossier", DOSSIER_CIBLE)])
         }
         Err(e) => conserve(&e.to_string()),
     }

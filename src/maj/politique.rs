@@ -12,6 +12,7 @@
 //!   nouvelle tentative (reproposé au prochain démarrage).
 //! - Téléchargement : échéance totale de 5 min, au plus 2 tentatives.
 
+use crate::traduction::{t, tv};
 use std::time::Duration;
 
 use super::version::Version;
@@ -160,51 +161,29 @@ pub fn decider_proposition(e: EtatProposition, attente: Duration) -> Proposition
 /// n'est PAS `C:\scripts\RustPiz.exe` (mode « ailleurs » : il sera supprimé
 /// après le démarrage de la nouvelle version).
 pub fn message_proposition(courante: Version, nouvelle: Version, ancien: Option<&str>) -> String {
-    let mut texte = format!(
-        "Une nouvelle version de RustPiz est disponible.\n\n\
-         Version actuelle : v{courante}\n\
-         Nouvelle version : v{nouvelle}\n\n\
-         Si vous acceptez, RustPiz va :\n\
-         • télécharger la nouvelle version depuis GitHub (github.com/Amethystedev/RustPiz) ;\n\
-         • contrôler sa taille et son empreinte SHA-256 ;\n\
-         • l'installer dans C:\\scripts\\RustPiz.exe ;\n\
-         • redémarrer sur la nouvelle version.\n\n\
-         L'ancienne version est gardée jusqu'au bon démarrage de la nouvelle."
-    );
+    let mut texte = tv("maj.proposition", &[("courante", &courante.to_string()), ("nouvelle", &nouvelle.to_string())]);
     if let Some(chemin) = ancien {
-        texte.push_str(&format!(
-            "\nAprès ce démarrage, l'exécutable actuel sera supprimé :\n{chemin}"
-        ));
+        texte.push_str(&tv("maj.proposition_suppression", &[("chemin", chemin)]));
     }
     texte.push_str(
-        "\n\nNon : RustPiz démarre normalement ; la mise à jour sera reproposée au prochain \
-         démarrage.\n\nInstaller la mise à jour maintenant ?",
+        &t("maj.proposition_question"),
     );
     texte
 }
 
 /// Texte de l'erreur affichée après « Oui » (l'application continue).
 pub fn message_echec_telechargement(nouvelle: Version, detail: &str) -> String {
-    format!(
-        "La mise à jour vers RustPiz v{nouvelle} n'a pas pu être téléchargée ou vérifiée.\n\n\
-         Détail : {}\n\n\
-         Rien n'a été installé ni modifié : RustPiz continue de fonctionner normalement. La mise \
-         à jour sera reproposée au prochain démarrage. Détails dans journal.log.",
-        detail.trim()
-    )
+    tv("maj.echec_telechargement", &[("nouvelle", &nouvelle.to_string()), ("detail", detail.trim())])
 }
 
 /// Notification de début du téléchargement.
 pub fn notification_telechargement(nouvelle: Version) -> String {
-    format!("Téléchargement de RustPiz v{nouvelle}…")
+    tv("maj.telechargement", &[("nouvelle", &nouvelle.to_string())])
 }
 
 /// Notification : paramètres demandés pendant le téléchargement.
 pub fn notification_parametres_pendant_telechargement(nouvelle: Version) -> String {
-    format!(
-        "Téléchargement de RustPiz v{nouvelle} en cours : les paramètres seront disponibles à la \
-         fin (« Quitter » reste possible et annule la mise à jour)."
-    )
+    tv("maj.parametres_indisponibles", &[("nouvelle", &nouvelle.to_string())])
 }
 
 #[cfg(test)]

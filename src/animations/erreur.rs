@@ -1,5 +1,6 @@
 //! Erreurs du module d'animations.
 
+use crate::traduction::t;
 use std::fmt;
 
 /// Erreur rencontrée lors de la préparation ou du lancement d'une animation.
@@ -42,6 +43,20 @@ impl ErreurAnimation {
 impl From<windows::core::Error> for ErreurAnimation {
     fn from(e: windows::core::Error) -> Self {
         ErreurAnimation::Win32(e)
+    }
+}
+
+impl ErreurAnimation {
+    /// Motif dans la langue de l'interface (le détail technique et le
+    /// journal restent en français).
+    pub fn message_traduit(&self) -> String {
+        match self {
+            ErreurAnimation::GpuMaterielAbsent => t("anim.gpu_absent"),
+            ErreurAnimation::CaptureNonSupportee => t("anim.capture_absente"),
+            ErreurAnimation::BordureImposee => t("anim.bordure"),
+            ErreurAnimation::TailleInvalide => t("anim.taille"),
+            autre => autre.to_string(),
+        }
     }
 }
 

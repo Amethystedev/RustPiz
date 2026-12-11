@@ -17,7 +17,7 @@ use super::dessin::BIT_ACTIF;
 use super::habillage;
 use super::ids::*;
 use super::pages::{
-    bascule_bits, interrupteur_actif, interrupteur_touche, message, nom_effet_liste,
+    bascule_bits, code_langue_liste, interrupteur_actif, interrupteur_touche, message, nom_effet_liste,
     position_curseur, selection_liste, CHOIX_DWM,
 };
 use super::selecteur;
@@ -30,6 +30,7 @@ use crate::hotkey;
 use crate::installation::{self, Issue};
 use crate::logging;
 use crate::themes_barre;
+use crate::traduction::{t, tv};
 use crate::tray;
 use crate::window;
 
@@ -67,9 +68,9 @@ pub(super) unsafe fn lire_saisie(hwnd: HWND) -> Option<Saisie> {
     // Validation des raccourcis avant toute écriture.
     let mut analyses = Vec::with_capacity(3);
     for (nom, texte) in [
-        ("bascule", &bascule),
-        ("opacité -", &diminuer),
-        ("opacité +", &augmenter),
+        ("saisie.bascule", &bascule),
+        ("saisie.moins", &diminuer),
+        ("saisie.plus", &augmenter),
     ] {
         match hotkey::analyser(texte) {
             Some(a) => analyses.push((nom, a)),
@@ -77,7 +78,7 @@ pub(super) unsafe fn lire_saisie(hwnd: HWND) -> Option<Saisie> {
                 logging::erreur(&format!(
                     "Raccourci « {nom} » invalide (« {texte} ») : enregistrement annulé."
                 ));
-                message(hwnd, &format!("Raccourci « {nom} » invalide : saisissez-le de nouveau."));
+                message(hwnd, &tv("saisie.invalide", &[("nom", &t(nom))]));
                 return None;
             }
         }
@@ -87,9 +88,9 @@ pub(super) unsafe fn lire_saisie(hwnd: HWND) -> Option<Saisie> {
             if analyses[i].1 == analyses[j].1 {
                 message(
                     hwnd,
-                    &format!(
-                        "Les raccourcis « {} » et « {} » sont identiques.",
-                        analyses[i].0, analyses[j].0
+                    &tv(
+                        "saisie.identiques",
+                        &[("premier", &t(analyses[i].0)), ("second", &t(analyses[j].0))],
                     ),
                 );
                 return None;
@@ -122,6 +123,9 @@ pub(super) unsafe fn lire_saisie(hwnd: HWND) -> Option<Saisie> {
         let c = config::charger();
         (c.couleur_accent.couleur(), c.couleurs_favorites.favoris)
     });
+    let langue = selection_liste(hwnd, ID_CB_LANGUE)
+        .and_then(code_langue_liste)
+        .unwrap_or_else(|| config::charger().langue);
     // « Lancer au démarrage » : appliqué à Windows par « Valider » seulement.
     // Sans la case (création échouée) : état réel du registre (sinon valeur
     // du fichier), et aucune installation.
@@ -151,6 +155,7 @@ pub(super) unsafe fn lire_saisie(hwnd: HWND) -> Option<Saisie> {
                 config::MINIATURES_TAILLE_MAX as i32,
             ) as u32,
         mode_couleur,
+        langue,
         couleur_accent,
         couleurs_favorites,
         lancer_au_demarrage,
@@ -274,7 +279,7 @@ pub(super) unsafe fn valider(hwnd: HWND) {
     }
     if let Err(e) = config::enregistrer_parametres(&saisie.parametres) {
         logging::erreur(&format!("Enregistrement des paramètres impossible : {e}"));
-        message(hwnd, "Erreur d'enregistrement de config.toml (détails dans journal.log).");
+        message(hwnd, &t("saisie.erreur_config"));
         return;
     }
     // Enregistré : plus rien à annuler à la fermeture.
@@ -319,14 +324,12 @@ pub(super) unsafe fn valider(hwnd: HWND) {
                 logging::erreur(&format!("Paramètres : état réel du démarrage non enregistré ({err})."));
             }
             cocher_lancer(hwnd, reel);
-            message(
-                hwnd,
-                if saisie.effet_dwm.is_some() {
-                    "« Lancer au démarrage » n'a pas pu être appliqué, effet DWM non appliqué (détails dans journal.log)."
-                } else {
-                    "« Lancer au démarrage » n'a pas pu être appliqué (détails dans journal.log)."
-                },
-            );
+            let cle = if saisie.effet_dwm.is_some() {
+                "saisie.lancer_echec_dwm"
+            } else {
+                "saisie.lancer_echec"
+            };
+            message(hwnd, &t(cle));
             installation::afficher_echec(hwnd, &e);
             if !IsWindow(Some(hwnd)).as_bool() {
                 logging::info("Paramètres : fenêtre fermée pendant le message d'échec.");

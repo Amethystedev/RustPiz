@@ -1570,9 +1570,7 @@ mod win32 {
                     Some("masquage par transparence temporaire impossible".into())
             });
             tray::notifier(
-                "L'effet Jelly est désactivé : Windows refuse le masquage par transparence \
-                 temporaire des fenêtres des autres applications. Décochez puis recochez \
-                 « Effet Jelly » pour réessayer.",
+                &crate::traduction::t("notif.jelly_masquage"),
             );
             reevaluer("Jelly désactivé après des échecs de masquage");
         }
@@ -1606,9 +1604,7 @@ mod win32 {
                 ));
                 if notifier {
                     tray::notifier(
-                        "L'effet Jelly est désactivé : le rendu par le processeur graphique \
-                         (Direct3D 11) n'a pas pu être préparé (détails dans journal.log). Décochez \
-                         puis recochez « Effet Jelly » pour réessayer.",
+                        &crate::traduction::t("notif.jelly_rendu"),
                     );
                     reevaluer("Jelly désactivé : rendu Direct3D impossible");
                 }

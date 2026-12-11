@@ -18,6 +18,7 @@ use crate::apparence::{Couleur, ModeCouleur};
 use crate::explorer;
 use crate::logging;
 use crate::logiciels;
+use crate::traduction::{self, tv};
 use crate::themes_barre;
 
 /// Configuration complète de l'application.
@@ -64,6 +65,9 @@ pub struct Config {
     /// Mode de couleur de la fenêtre de paramètres (v0.7.0) : `"sombre"`,
     /// `"clair"` ou `"systeme"` (défaut ; valeur inconnue -> `"systeme"`).
     pub mode_couleur: ModeCouleur,
+    /// Langue de l'interface : `"auto"` (langue de Windows, sinon anglais)
+    /// ou un code (`"fr"`, `"en"`…).
+    pub langue: String,
     /// Couleur d'accentuation de la fenêtre de paramètres (v0.8.3) :
     /// `"#RRGGBB"` (ou `"#RGB"`), vide ou absente = couleur du thème. Lecture
     /// TOLÉRANTE : une valeur invalide (même d'un autre type) ne rend pas le
@@ -86,7 +90,9 @@ pub struct Config {
     pub lancer_au_demarrage: bool,
     /// Vérification des mises à jour au démarrage (v0.8.0, module `maj`) :
     /// si vrai (défaut), la dernière release GitHub est consultée au
-    /// lancement et une version plus récente est proposée (Oui / Non).
+    /// lancement et une version plus récente est proposée (Oui / Non) ; les
+    /// fichiers de langue plus récents sont aussi téléchargés
+    /// (`maj/langues.rs`).
     /// Pas dans la fenêtre de paramètres : ligne commentée du modèle.
     pub verifier_mises_a_jour: bool,
     /// Clé cachée (absente du modèle par défaut, v0.4.7) : si vrai, la
@@ -177,6 +183,7 @@ impl Default for Config {
             miniatures_actives: false,
             miniatures_taille: MINIATURES_TAILLE_DEFAUT,
             mode_couleur: ModeCouleur::Systeme,
+            langue: traduction::AUTO.to_string(),
             couleur_accent: ValeurAccent::Defaut,
             couleurs_favorites: FavorisLus::default(),
             lancer_au_demarrage: false,
@@ -322,6 +329,10 @@ miniatures_taille = 150
 # "systeme" (suit le mode des applications de Windows).
 mode_couleur = "systeme"
 
+# Langue de l'interface : "auto" (langue de Windows si elle est disponible,
+# sinon anglais), "fr" ou "en". Réglable dans la section Options.
+langue = "auto"
+
 # Couleur d'accentuation de la fenêtre de paramètres (boutons, interrupteurs,
 # curseurs, liens...) : "#RRGGBB" ou "#RGB", ou "" pour la couleur du thème
 # (#4CC2FF en sombre, #0078D4 en clair). Réglable dans la section Options ;
@@ -371,8 +382,10 @@ exclusions_processus = [
 ]
 
 # Vérification des mises à jour au démarrage (dernière version publiée sur
-# GitHub, proposée par une boîte Oui / Non ; activée par défaut). Pour la
-# désactiver, retirer le « # » de la ligne suivante.
+# GitHub, proposée par une boîte Oui / Non ; activée par défaut). Le même
+# réglage couvre les traductions : les fichiers de langue plus récents sont
+# téléchargés sans question dans le sous-dossier « langues ». Pour désactiver
+# les deux, retirer le « # » de la ligne suivante.
 # verifier_mises_a_jour = false
 
 [raccourcis]
@@ -838,6 +851,8 @@ pub struct Parametres {
     pub miniatures_taille: u32,
     /// Mode de couleur de la fenêtre de paramètres (v0.7.0).
     pub mode_couleur: ModeCouleur,
+    /// Langue de l'interface (`"auto"` ou un code).
+    pub langue: String,
     /// Couleur d'accentuation (v0.8.3) ; `None` : couleur du thème.
     pub couleur_accent: Option<Couleur>,
     /// Couleurs favorites du sélecteur (v0.8.3).
@@ -867,6 +882,7 @@ impl Parametres {
             .miniatures_taille
             .clamp(MINIATURES_TAILLE_MIN, MINIATURES_TAILLE_MAX);
         base.mode_couleur = self.mode_couleur;
+        base.langue = self.langue.clone();
         base.couleur_accent = ValeurAccent::depuis(self.couleur_accent);
         base.couleurs_favorites = FavorisLus { favoris: self.couleurs_favorites, ignorees: 0 };
         base.lancer_au_demarrage = self.lancer_au_demarrage;
@@ -898,6 +914,7 @@ fn maj_parametres(contenu: &str, p: &Parametres) -> String {
                 .to_string(),
         ),
         ("mode_couleur", chaine_toml(p.mode_couleur.nom_config())),
+        ("langue", chaine_toml(&p.langue)),
         ("couleur_accent", ValeurAccent::depuis(p.couleur_accent).toml()),
         ("couleurs_favorites", p.couleurs_favorites.toml()),
         ("lancer_au_demarrage", p.lancer_au_demarrage.to_string()),
@@ -909,6 +926,16 @@ fn maj_parametres(contenu: &str, p: &Parametres) -> String {
         ("diminuer", chaine_toml(&p.raccourcis.diminuer)),
     ];
     maj_cles_table(&contenu, "raccourcis", &raccourcis)
+}
+
+/// Message d'un `config.toml` illisible (affiché dans les paramètres).
+fn erreur_lecture(chemin: &std::path::Path, e: &std::io::Error) -> String {
+    tv("config.lecture", &[("chemin", &chemin.display().to_string()), ("erreur", &e.to_string())])
+}
+
+/// Message d'un `config.toml` invalide, à corriger à la main.
+fn erreur_invalide(chemin: &std::path::Path, e: &toml::de::Error) -> String {
+    tv("config.invalide", &[("chemin", &chemin.display().to_string()), ("erreur", &e.to_string())])
 }
 
 /// Écrit `contenu` dans `chemin` de façon atomique (fichier temporaire
@@ -938,7 +965,7 @@ pub fn enregistrer_parametres(p: &Parametres) -> Result<(), String> {
     let chemin = chemin_config();
     let contenu = if chemin.exists() {
         fs::read_to_string(&chemin)
-            .map_err(|e| format!("Impossible de lire {} : {e}", chemin.display()))?
+            .map_err(|e| erreur_lecture(&chemin, &e))?
     } else {
         TOML_DEFAUT.to_string()
     };
@@ -967,7 +994,7 @@ pub fn enregistrer_logiciels(liste: &[String]) -> Result<(), String> {
     let chemin = chemin_config();
     let contenu = if chemin.exists() {
         fs::read_to_string(&chemin)
-            .map_err(|e| format!("Impossible de lire {} : {e}", chemin.display()))?
+            .map_err(|e| erreur_lecture(&chemin, &e))?
     } else {
         TOML_DEFAUT.to_string()
     };
@@ -979,7 +1006,7 @@ pub fn enregistrer_logiciels(liste: &[String]) -> Result<(), String> {
     // La liste fait désormais foi : l'ancienne clé la contredirait.
     let nouveau = retirer_cle_racine(&nouveau, "transparence_explorateur");
     toml::from_str::<Config>(&nouveau)
-        .map_err(|e| format!("{} est invalide : corrigez-le à la main ({e})", chemin.display()))?;
+        .map_err(|e| erreur_invalide(&chemin, &e))?;
     if let Some(dossier) = chemin.parent() {
         let _ = fs::create_dir_all(dossier);
     }
@@ -998,7 +1025,7 @@ pub fn enregistrer_lancer_au_demarrage(valeur: bool) -> Result<(), String> {
     let chemin = chemin_config();
     let contenu = if chemin.exists() {
         fs::read_to_string(&chemin)
-            .map_err(|e| format!("Impossible de lire {} : {e}", chemin.display()))?
+            .map_err(|e| erreur_lecture(&chemin, &e))?
     } else {
         TOML_DEFAUT.to_string()
     };
@@ -1294,6 +1321,7 @@ mod tests {
             miniatures_actives: true,
             miniatures_taille: 225,
             mode_couleur: ModeCouleur::Sombre,
+            langue: "en".to_string(),
             couleur_accent: Some(Couleur::hex(0xE81123)),
             couleurs_favorites: Favoris::depuis_textes(["#00B294", "#FFB900"]).0,
             lancer_au_demarrage: true,

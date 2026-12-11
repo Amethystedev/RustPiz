@@ -9,6 +9,7 @@
 
 use crate::animations::perso::IdPerso;
 use crate::animations::EffetAnimation;
+use crate::traduction::tv;
 
 /// Nom de configuration de l'effet sélectionné à défaut (comme le défaut
 /// de `config.toml`).
@@ -25,16 +26,13 @@ pub struct EntreeEffet {
 
 /// Libellé d'un effet perso installé.
 pub fn libelle_perso(nom: &str, disponible: bool) -> String {
-    if disponible {
-        format!("{nom} (perso)")
-    } else {
-        format!("{nom} (perso) (indisponible : voir journal)")
-    }
+    let cle = if disponible { "effets.perso" } else { "effets.perso_indisponible" };
+    tv(cle, &[("nom", nom)])
 }
 
 /// Libellé d'un effet perso choisi dans la configuration mais introuvable.
 pub fn libelle_introuvable(id: &IdPerso) -> String {
-    format!("{} (perso introuvable : Fondu utilisé)", id.as_str())
+    tv("effets.perso_introuvable", &[("nom", id.as_str())])
 }
 
 /// Nom de configuration normalisé : effet intégré (alias et casse acceptés)

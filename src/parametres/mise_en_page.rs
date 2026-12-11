@@ -13,6 +13,7 @@ use super::disposition::{echelle, Densite, Disposition, Mesures, Rect};
 use super::ids::*;
 use super::roue::{taille_grille, DIAMETRE_ROUE, LARGEUR_BARRE_VALEUR, MARGE_FOCUS};
 use super::sections::{Lien, Section};
+use crate::traduction::{t, tv};
 
 /// Mesure du texte dans la police des contrôles (pixels physiques).
 pub trait Mesureur {
@@ -68,9 +69,8 @@ pub enum Genre {
     ListeLogiciels,
 }
 
-/// Libellé et boutons du tableau des logiciels transparents.
-pub const TEXTE_LBL_LOGICIELS: &str = "Activer transparence dans";
-pub const TEXTES_BOUTONS_LOGICIELS: [&str; 2] = ["Ajouter…", "Retirer"];
+/// Boutons du tableau des logiciels transparents (clés de traduction).
+pub const CLES_BOUTONS_LOGICIELS: [&str; 2] = ["transparence.ajouter", "transparence.retirer"];
 
 /// Contrôle d'une page.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,56 +82,21 @@ pub struct Element {
     pub rect: Rect,
 }
 
-// Textes fixes des pages.
-/// Aide de l'effet DWM.
-pub const TEXTE_AIDE_DWM: &str =
-    "Appliqué après Valider, à la fenêtre sous le curseur au bout de 3 secondes.";
-/// Aide des raccourcis.
-pub const TEXTE_AIDE_RACCOURCIS: &str = "Cliquez dans un champ puis appuyez sur la combinaison voulue \
-     (Echap : annuler, Tab : champ suivant).";
-/// Note de la section « Barre des tâches » : conditions d'application.
-pub const TEXTE_NOTE_BARRE: &str =
-    "Appliqué à l'Explorateur à la validation (Windows 11). En cas de conflit (Windhawk, \
-     TranslucentTB…), rien n'est appliqué : une notification le signale et RustPiz ne \
-     réessaie qu'après un changement de réglage ou un redémarrage de l'Explorateur.";
-/// Note de la section « Miniatures » : conditions d'application.
-pub const TEXTE_NOTE_MINIATURES: &str =
-    "Appliqué à la validation. Les miniatures demandent Windows 11 24H2 (build 26100) ou plus \
-     récent.";
-/// Note du mode de couleur (et de la couleur d'accentuation, v0.8.3).
-pub const TEXTE_NOTE_MODE: &str = "Mode et couleur appliqués avec Tester ou Valider.";
-/// Libellé du sélecteur de couleur d'accentuation (v0.8.3).
-pub const TEXTE_LBL_ACCENT: &str = "Couleur d'accentuation";
-/// Libellé de la grille des favoris.
-pub const TEXTE_LBL_FAVORIS: &str = "Favoris";
-/// Boutons du sélecteur, dans l'ordre de `ids::BOUTONS_ACCENT`.
-pub const TEXTES_BOUTONS_ACCENT: [&str; 3] = ["Ajouter aux favoris", "Retirer des favoris", "Réinitialiser"];
+// Clés de traduction des textes fixes des pages.
+/// Boutons du sélecteur de couleur, dans l'ordre de `ids::BOUTONS_ACCENT`.
+pub const CLES_BOUTONS_ACCENT: [&str; 3] =
+    ["options.ajouter_favori", "options.retirer_favori", "options.reinitialiser"];
 /// Boutons des effets perso (v0.9.0), dans l'ordre de `ids::BOUTONS_EFFETS`.
-pub const TEXTES_BOUTONS_EFFETS: [&str; 2] = ["Importer un effet…", "Supprimer l'effet sélectionné"];
-/// Note des effets perso (format, glisser-déposer). La documentation du
-/// format n'est pas livrée avec l'exécutable : la note renvoie au dépôt
-/// GitHub (dossier docs), sans chemin local.
-pub const TEXTE_NOTE_EFFETS_PERSO: &str =
-    "Effets perso : fichiers .rpfx (format décrit dans le dossier docs du dépôt GitHub de \
-     RustPiz). Vous pouvez aussi glisser un fichier .rpfx sur cette fenêtre.";
-/// Note de « Lancer au démarrage » (texte demandé, v0.7.2).
-pub const TEXTE_NOTE_LANCER: &str =
-    "Si cette case est cochée, RustPiz démarrera automatiquement au démarrage de Windows. Sinon, \
-     il faudra le lancer manuellement pour profiter de ses avantages.";
-/// Lien qui ouvre le journal des modifications (« À propos », v0.11.0).
-pub const TEXTE_LIEN_JOURNAL: &str = "Journal des modifications";
-/// Libellé du chemin de l'exécutable (« À propos », v0.7.1).
-pub const TEXTE_LBL_CHEMIN: &str = "Emplacement de l'exécutable";
-/// Lien qui copie ce chemin dans le presse-papiers.
-pub const TEXTE_LIEN_COPIER: &str = "Copier le chemin";
+pub const CLES_BOUTONS_EFFETS: [&str; 2] = ["effets.importer", "effets.supprimer"];
 /// Marge (px logiques) retirée à la largeur du texte du chemin pour le
 /// couper : la mesure peut différer un peu du rendu du contrôle STATIC, qui
 /// ne doit jamais recouper une ligne (la dernière serait masquée).
 pub const MARGE_CHEMIN: i32 = 12;
-/// Lignes « libellé / valeur » de la section « À propos » (aucune adresse
-/// ni information personnelle ; copyright repris du fichier LICENSE).
+/// Lignes « libellé / valeur » de la section « À propos » : clé du libellé et
+/// valeur (aucune adresse ni information personnelle ; copyright repris du
+/// fichier LICENSE).
 pub const LIGNES_A_PROPOS: [(&str, &str); 2] =
-    [("Licence", "GPL-3.0-only"), ("Copyright", "© 2026 Amethystedev")];
+    [("apropos.licence", "GPL-3.0-only"), ("apropos.copyright", "© 2026 Amethystedev")];
 /// Valeur la plus large d'un curseur (réserve la colonne des valeurs).
 const VALEUR_LA_PLUS_LARGE: &str = "300 %";
 
@@ -254,7 +219,7 @@ pub fn geometrie_a_propos(
 
 /// Texte de la version affiché dans « À propos ».
 pub fn texte_version(version: &str) -> String {
-    format!("Version {version}")
+    tv("apropos.version", &[("version", version)])
 }
 
 /// Textes dynamiques des pages, calculés à l'ouverture de la fenêtre.
@@ -453,32 +418,32 @@ impl Page<'_> {
         self.pousser(ID_APERCU_ACCENT, Genre::Apercu, "", apercu);
         let y = hex.bas + self.ecart(6);
         let lbl = Rect::new(x0, y, z.droite, y + self.m.ligne() + self.e(4));
-        self.pousser(ID_LBL_FAVORIS, Genre::Libelle, TEXTE_LBL_FAVORIS, lbl);
+        self.pousser(ID_LBL_FAVORIS, Genre::Libelle, &t("options.favoris"), lbl);
         let y = lbl.bas + self.ecart(2);
         let (gl, gh) = taille_grille(self.dpi);
         let grille = Rect::new(x0, y, (x0 + gl).min(z.droite), y + gh);
         self.pousser(ID_FAVORIS, Genre::Favoris, "", grille);
         self.y = roue.bas.max(grille.bas);
         self.espace(10);
-        let boutons: Vec<(i32, &str)> = BOUTONS_ACCENT.iter().copied().zip(TEXTES_BOUTONS_ACCENT).collect();
-        self.rangee_boutons(&boutons);
+        self.rangee_boutons(&BOUTONS_ACCENT, &CLES_BOUTONS_ACCENT);
     }
 
     /// Tableau des logiciels transparents : libellé, puis la liste avec
     /// « Ajouter » et « Retirer » empilés à sa droite.
     fn tableau_logiciels(&mut self) {
-        self.libelle(ID_LBL_LOGICIELS, TEXTE_LBL_LOGICIELS);
+        self.libelle(ID_LBL_LOGICIELS, &t("transparence.logiciels"));
         self.espace(4);
         let z = self.zone;
         let h = self.rangee();
         let ecart = self.ecart(8);
-        let l = (TEXTES_BOUTONS_LOGICIELS.iter().map(|t| self.m.largeur(t)).max().unwrap_or(0) + self.e(32))
+        let textes = CLES_BOUTONS_LOGICIELS.map(t);
+        let l = (textes.iter().map(|x| self.m.largeur(x)).max().unwrap_or(0) + self.e(32))
             .max(self.e(LARGEUR_BOUTON_PAGE_MIN));
         let x = z.droite - l;
         let liste = Rect::new(z.gauche, self.y, x - self.e(ECART_BOUTONS_PAGE), self.y + 2 * h + ecart);
         self.pousser(ID_LISTE_LOGICIELS, Genre::ListeLogiciels, "", liste);
         let mut y = self.y;
-        for (id, texte) in BOUTONS_LOGICIELS.iter().zip(TEXTES_BOUTONS_LOGICIELS) {
+        for (id, texte) in BOUTONS_LOGICIELS.iter().zip(&textes) {
             self.pousser(*id, Genre::Bouton, texte, Rect::new(x, y, z.droite, y + h));
             y += h + ecart;
         }
@@ -488,12 +453,13 @@ impl Page<'_> {
     /// Rangée de boutons secondaires alignée à gauche : largeur du texte +
     /// marges (au moins [`LARGEUR_BOUTON_PAGE_MIN`]), renvoyés à la ligne si
     /// la largeur manque (sélecteur de couleur, effets perso).
-    fn rangee_boutons(&mut self, boutons: &[(i32, &str)]) {
+    fn rangee_boutons(&mut self, ids: &[i32], cles: &[&str]) {
         let z = self.zone;
         let h = self.rangee();
         let mut x = z.gauche;
         let mut y = self.y;
-        for (id, texte) in boutons {
+        for (id, cle) in ids.iter().zip(cles) {
+            let texte = &t(cle);
             let l = (self.m.largeur(texte) + self.e(32)).max(self.e(LARGEUR_BOUTON_PAGE_MIN)).min(z.largeur());
             if x > z.gauche && x + l > z.droite {
                 x = z.gauche;
@@ -560,32 +526,33 @@ pub fn elements(
     let mut p = Page { m, dpi, densite, zone: page, y: page.haut, elements: Vec::new() };
     match section {
         Section::Transparence => {
-            p.bascule(ID_SW_ACTIF, Genre::Interrupteur, "Activer Transparence");
+            p.bascule(ID_SW_ACTIF, Genre::Interrupteur, &t("transparence.activer"));
             p.espace(2);
-            p.bascule(ID_SW_DEMARRAGE, Genre::Interrupteur, "Activer la transparence au démarrage");
+            p.bascule(ID_SW_DEMARRAGE, Genre::Interrupteur, &t("transparence.demarrage"));
             p.espace(12);
             p.tableau_logiciels();
             p.espace(12);
             let raccourcis = [
-                (ID_LBL_BASCULE, ID_ED_BASCULE, "Raccourci bascule"),
-                (ID_LBL_DIMINUER, ID_ED_DIMINUER, "Raccourci Opacité -"),
-                (ID_LBL_AUGMENTER, ID_ED_AUGMENTER, "Raccourci Opacité +"),
+                (ID_LBL_BASCULE, ID_ED_BASCULE, t("transparence.raccourci_bascule")),
+                (ID_LBL_DIMINUER, ID_ED_DIMINUER, t("transparence.raccourci_moins")),
+                (ID_LBL_AUGMENTER, ID_ED_AUGMENTER, t("transparence.raccourci_plus")),
             ];
-            let mut textes: Vec<&str> = raccourcis.iter().map(|r| r.2).collect();
-            textes.push("Opacité par défaut");
+            let opacite = t("transparence.opacite");
+            let mut textes: Vec<&str> = raccourcis.iter().map(|r| r.2.as_str()).collect();
+            textes.push(&opacite);
             let colonne = p.colonne(&textes);
-            p.rangee_curseur(colonne, (ID_LBL_OPACITE, ID_TB_OPACITE, ID_VAL_OPACITE), "Opacité par défaut");
+            p.rangee_curseur(colonne, (ID_LBL_OPACITE, ID_TB_OPACITE, ID_VAL_OPACITE), &opacite);
             p.espace(12);
             let courte = p.e(LARGEUR_LISTE_COURTE);
             p.rangee_controle(
                 colonne,
                 (ID_LBL_DWM, ID_CB_DWM),
                 Genre::Liste,
-                "Effet DWM (fenêtre sous le curseur)",
+                &t("transparence.dwm"),
                 courte,
             );
             p.espace(4);
-            p.texte(ID_AIDE_DWM, TEXTE_AIDE_DWM, 1);
+            p.texte(ID_AIDE_DWM, &t("transparence.dwm_aide"), 1);
             p.espace(12);
             let champ = p.e(LARGEUR_CHAMP);
             for (i, (lbl, ed, texte)) in raccourcis.iter().enumerate() {
@@ -595,68 +562,72 @@ pub fn elements(
                 p.rangee_controle(colonne, (*lbl, *ed), Genre::Champ, texte, champ);
             }
             p.espace(6);
-            p.texte(ID_AIDE_RACCOURCIS, TEXTE_AIDE_RACCOURCIS, 1);
+            p.texte(ID_AIDE_RACCOURCIS, &t("transparence.raccourcis_aide"), 1);
         }
         Section::Jelly => {
-            p.bascule(ID_SW_JELLY, Genre::Interrupteur, "Activer Jelly");
+            p.bascule(ID_SW_JELLY, Genre::Interrupteur, &t("jelly.activer"));
             p.espace(12);
-            let colonne = p.colonne(&["Puissance de Jelly"]);
-            p.rangee_curseur(colonne, (ID_LBL_JELLY, ID_TB_JELLY, ID_VAL_JELLY), "Puissance de Jelly");
+            let puissance = t("jelly.puissance");
+            let colonne = p.colonne(&[&puissance]);
+            p.rangee_curseur(colonne, (ID_LBL_JELLY, ID_TB_JELLY, ID_VAL_JELLY), &puissance);
             p.espace(8);
             p.texte(ID_ETAT_JELLY, "", LIGNES_ETAT_JELLY);
         }
         Section::Effets => {
-            p.bascule(ID_SW_OUVERTURE, Genre::Interrupteur, "Animer l'ouverture des fenêtres");
+            p.bascule(ID_SW_OUVERTURE, Genre::Interrupteur, &t("effets.ouverture"));
             p.espace(2);
-            p.bascule(ID_SW_FERMETURE, Genre::Interrupteur, "Animer la fermeture des fenêtres");
+            p.bascule(ID_SW_FERMETURE, Genre::Interrupteur, &t("effets.fermeture"));
             p.espace(12);
-            p.libelle(ID_LBL_EFFET, "Effet d'animation des fenêtres");
+            p.libelle(ID_LBL_EFFET, &t("effets.liste"));
             p.espace(4);
             p.liste_large(ID_CB_EFFET);
             // Effets perso (v0.9.0) : import / suppression, note.
             p.espace(8);
-            let boutons: Vec<(i32, &str)> = BOUTONS_EFFETS.iter().copied().zip(TEXTES_BOUTONS_EFFETS).collect();
-            p.rangee_boutons(&boutons);
+            p.rangee_boutons(&BOUTONS_EFFETS, &CLES_BOUTONS_EFFETS);
             p.espace(6);
-            p.texte(ID_NOTE_EFFETS_PERSO, TEXTE_NOTE_EFFETS_PERSO, 2);
+            p.texte(ID_NOTE_EFFETS_PERSO, &t("effets.note"), 2);
             p.espace(12);
             p.texte(ID_ETAT_EFFETS, ctx.etat_effets, 1);
         }
         Section::Barre => {
-            p.bascule(ID_SW_BARRE, Genre::Interrupteur, "Activer la barre des tâches");
+            p.bascule(ID_SW_BARRE, Genre::Interrupteur, &t("barre.activer"));
             p.espace(12);
-            p.libelle(ID_LBL_THEME, "Thème de la barre des tâches");
+            p.libelle(ID_LBL_THEME, &t("barre.theme"));
             p.espace(4);
             p.liste_large(ID_CB_THEME);
             p.espace(12);
-            p.texte(ID_NOTE_BARRE, TEXTE_NOTE_BARRE, 1);
+            p.texte(ID_NOTE_BARRE, &t("barre.note"), 1);
         }
         Section::Miniatures => {
-            p.bascule(ID_SW_MINIATURES, Genre::Interrupteur, "Activer les miniatures personnalisées");
+            p.bascule(ID_SW_MINIATURES, Genre::Interrupteur, &t("miniatures.activer"));
             p.espace(12);
-            let colonne = p.colonne(&["Taille des miniatures"]);
+            let taille = t("miniatures.taille");
+            let colonne = p.colonne(&[&taille]);
             p.rangee_curseur(
                 colonne,
                 (ID_LBL_MINIATURES, ID_TB_MINIATURES, ID_VAL_MINIATURES),
-                "Taille des miniatures",
+                &taille,
             );
             p.espace(8);
-            p.texte(ID_NOTE_MINIATURES, TEXTE_NOTE_MINIATURES, 1);
+            p.texte(ID_NOTE_MINIATURES, &t("miniatures.note"), 1);
         }
         Section::Options => {
-            let colonne = p.colonne(&["Mode de couleur"]);
+            let (mode, langue) = (t("options.mode"), t("options.langue"));
+            let colonne = p.colonne(&[&mode, &langue]);
             let courte = p.e(LARGEUR_LISTE_COURTE);
-            p.rangee_controle(colonne, (ID_LBL_MODE, ID_CB_MODE), Genre::Liste, "Mode de couleur", courte);
+            p.rangee_controle(colonne, (ID_LBL_MODE, ID_CB_MODE), Genre::Liste, &mode, courte);
+            p.espace(6);
+            p.rangee_controle(colonne, (ID_LBL_LANGUE, ID_CB_LANGUE), Genre::Liste, &langue, courte);
             p.espace(4);
-            p.texte(ID_NOTE_MODE, TEXTE_NOTE_MODE, 1);
+            p.texte(ID_NOTE_MODE, &t("options.note"), 1);
             p.espace(12);
-            p.libelle(ID_LBL_ACCENT, TEXTE_LBL_ACCENT);
+            p.libelle(ID_LBL_ACCENT, &t("options.accent"));
             p.espace(4);
             p.selecteur_couleur();
             p.espace(16);
-            p.bascule(ID_CASE_LANCER, Genre::Case, "Lancer au démarrage");
+            p.bascule(ID_CASE_LANCER, Genre::Case, &t("options.lancer"));
             p.espace(4);
-            p.texte(ID_NOTE_LANCER, TEXTE_NOTE_LANCER, 1);
+            p.texte(ID_NOTE_LANCER, &t("options.lancer_note"), 1);
         }
         Section::APropos => {
             let version = texte_version(env!("CARGO_PKG_VERSION"));
@@ -673,26 +644,26 @@ pub fn elements(
             p.y = r.bas;
             // Journal des modifications, juste sous le copyright.
             p.espace(8);
-            p.lien_gauche(ID_LIEN_JOURNAL, TEXTE_LIEN_JOURNAL);
+            p.lien_gauche(ID_LIEN_JOURNAL, &t("apropos.journal"));
             // Emplacement de l'exécutable : chemin complet sur autant de
             // lignes que nécessaire, puis « Copier le chemin ».
             p.espace(16);
-            p.libelle(ID_LBL_CHEMIN, TEXTE_LBL_CHEMIN);
+            p.libelle(ID_LBL_CHEMIN, &t("apropos.emplacement"));
             p.espace(2);
             let lignes = couper_chemin(ctx.chemin_exe, page.largeur() - p.e(MARGE_CHEMIN), m);
             p.texte_lignes(ID_CHEMIN_EXE, &lignes);
             p.espace(2);
-            p.lien_gauche(ID_LIEN_COPIER, TEXTE_LIEN_COPIER);
+            p.lien_gauche(ID_LIEN_COPIER, &t("apropos.copier"));
             p.espace(16);
             // Deux liens côte à côte, centrés.
             let h = p.rangee();
             let largeurs: Vec<i32> =
-                Lien::TOUS.iter().map(|l| m.largeur(l.libelle()) + p.e(16)).collect();
+                Lien::TOUS.iter().map(|l| m.largeur(&l.libelle()) + p.e(16)).collect();
             let ecart = p.e(24);
             let total: i32 = largeurs.iter().sum::<i32>() + ecart;
             let mut x = page.gauche + ((page.largeur() - total) / 2).max(0);
             for ((lien, id), l) in Lien::TOUS.iter().zip(LIENS_URL).zip(largeurs) {
-                p.pousser(id, Genre::Lien, lien.libelle(), Rect::new(x, p.y, x + l, p.y + h));
+                p.pousser(id, Genre::Lien, &lien.libelle(), Rect::new(x, p.y, x + l, p.y + h));
                 x += l + ecart;
             }
             p.y += h;
@@ -765,6 +736,7 @@ pub fn largeur_texte_requise(e: &Element, m: &dyn Mesureur, dpi: u32) -> Option<
 mod tests {
     use super::super::disposition::{placer, BOUTON_FERMER, BOUTON_TESTER};
     use super::*;
+    use crate::traduction::test::avec_langue;
 
     /// Estimation de Segoe UI 9 pt (police des messages de Windows 11) :
     /// `car` px par caractère à 96 DPI (réel ≈ 6 ; 7 = prudent), coupure
@@ -828,7 +800,7 @@ mod tests {
     }
 
     fn mesures(m: &Estimation) -> Mesures {
-        let libelle = Section::TOUTES.iter().map(|s| m.largeur(s.libelle())).max().unwrap_or(0);
+        let libelle = Section::TOUTES.iter().map(|s| m.largeur(&s.libelle())).max().unwrap_or(0);
         Mesures {
             dpi: m.dpi,
             largeur_max_libelle: libelle,
@@ -848,6 +820,8 @@ mod tests {
 
     #[test]
     fn pages_dans_la_zone_sans_chevauchement() {
+        for langue in ["fr", "en"] {
+        avec_langue(langue, || {
         for dpi in DPIS {
             for car in [6.0f32, 7.0, 8.0] {
                 let m = Estimation { dpi, car };
@@ -868,10 +842,14 @@ mod tests {
                 }
             }
         }
+        });
+        }
     }
 
     #[test]
     fn textes_sur_une_ligne_entiers() {
+        for langue in ["fr", "en"] {
+        avec_langue(langue, || {
         for dpi in DPIS {
             // Estimation prudente : 7 px/caractère à 96 DPI (Segoe UI 9 pt ≈ 6).
             for car in [6.0f32, 7.0] {
@@ -902,10 +880,14 @@ mod tests {
                 }
             }
         }
+        });
+        }
     }
 
     #[test]
     fn taille_nominale() {
+        for langue in ["fr", "en"] {
+        avec_langue(langue, || {
         // Mesures nominales à 96 DPI : la page « Transparence » et son tableau
         // des logiciels fixent la hauteur de la fenêtre.
         let m = Estimation { dpi: 96, car: 6.0 };
@@ -913,10 +895,14 @@ mod tests {
         assert_eq!(d.client.largeur(), 800);
         assert!((580..=720).contains(&d.client.hauteur()), "{}", d.client.hauteur());
         assert!(d.defilement.is_none());
+        });
+        }
     }
 
     #[test]
     fn rangees_et_saisie() {
+        for langue in ["fr", "en"] {
+        avec_langue(langue, || {
         for dpi in DPIS {
             let m = Estimation { dpi, car: 7.0 };
             let d = disposition(&m, "");
@@ -935,6 +921,8 @@ mod tests {
             assert_eq!(x(ID_ED_BASCULE), x(ID_ED_DIMINUER));
             assert_eq!(x(ID_ED_BASCULE), x(ID_TB_OPACITE));
             assert!(hauteur_rangee(dpi, m.ligne()) >= echelle(HAUTEUR_RANGEE, dpi));
+        }
+        });
         }
     }
 
@@ -970,7 +958,7 @@ mod tests {
                 assert_eq!(g.lignes[i].haut, g.filets[i].bas);
                 assert_eq!(g.filets[i + 1].haut, g.lignes[i].bas);
                 assert!(g.lignes[i].hauteur() >= m.ligne());
-                assert!(m.largeur(l) + m.largeur(v) + echelle(24, dpi) <= g.lignes[i].largeur());
+                assert!(m.largeur(&t(l)) + m.largeur(v) + echelle(24, dpi) <= g.lignes[i].largeur());
             }
             assert_eq!(g.hauteur, g.filets[2].bas);
         }
@@ -983,6 +971,8 @@ mod tests {
 
     #[test]
     fn liens_centres_et_focusables() {
+        for langue in ["fr", "en"] {
+        avec_langue(langue, || {
         let m = Estimation { dpi: 120, car: 7.0 };
         let d = disposition(&m, "");
         let els = elements(Section::APropos, d.page, 120, &m, &ctx(""), d.densite);
@@ -991,7 +981,7 @@ mod tests {
         // Journal des modifications en premier : sous la ligne Copyright
         // (dans l'en-tête), avant le libellé du chemin, sans chevauchement.
         let journal = liens[0];
-        assert_eq!((journal.id, journal.texte.as_str()), (ID_LIEN_JOURNAL, TEXTE_LIEN_JOURNAL));
+        assert_eq!((journal.id, journal.texte.as_str()), (ID_LIEN_JOURNAL, t("apropos.journal").as_str()));
         assert_eq!(journal.rect.gauche, d.page.gauche);
         let entete = els.iter().find(|e| e.id == ID_APROPOS).expect("en-tête");
         let version = texte_version(env!("CARGO_PKG_VERSION"));
@@ -1010,21 +1000,23 @@ mod tests {
         assert!(els.iter().filter(|e| e.id != journal.id).all(|e| !e.rect.intersecte(&journal.rect)));
         let liens = &liens[1..];
         // « Copier le chemin » d'abord (tabulation), aligné à gauche sous le chemin.
-        assert_eq!((liens[0].id, liens[0].texte.as_str()), (ID_LIEN_COPIER, TEXTE_LIEN_COPIER));
+        assert_eq!((liens[0].id, liens[0].texte.as_str()), (ID_LIEN_COPIER, t("apropos.copier").as_str()));
         assert_eq!(liens[0].rect.gauche, d.page.gauche);
         let chemin = els.iter().find(|e| e.id == ID_CHEMIN_EXE).expect("chemin");
         assert!(liens[0].rect.haut >= chemin.rect.bas);
         assert_eq!(liens[1].texte, "GitHub");
-        assert_eq!(liens[2].texte, "Licence GPL-3");
+        assert_eq!(liens[2].texte, t("apropos.lien_licence"));
         assert!(liens[1].rect.droite < liens[2].rect.gauche);
         assert!(liens[1].rect.haut >= liens[0].rect.bas);
         let centre = (liens[1].rect.gauche + liens[2].rect.droite) / 2;
         assert!((centre - (d.page.gauche + d.page.droite) / 2).abs() <= 2);
         // Libellé puis chemin sous l'en-tête.
         let libelle = els.iter().find(|e| e.id == ID_LBL_CHEMIN).expect("libellé");
-        assert_eq!(libelle.texte, TEXTE_LBL_CHEMIN);
+        assert_eq!(libelle.texte, t("apropos.emplacement"));
         assert!(libelle.rect.haut >= els[0].rect.bas && chemin.rect.haut >= libelle.rect.bas);
         assert_eq!(chemin.texte, CHEMIN_TYPE);
+        });
+        }
     }
 
     /// Lignes d'un texte de chemin (jointes par CR LF).
@@ -1097,6 +1089,8 @@ mod tests {
 
     #[test]
     fn a_propos_chemin_long() {
+        for langue in ["fr", "en"] {
+        avec_langue(langue, || {
         // Chemin de 400 caractères : tout dans la page (fixe ou défilante),
         // sans chevauchement, ni sur le message ni sur le pied, lignes entières.
         let long = format!(r"C:\{}\RustPiz.exe", "Répertoire & sous-dossier\\".repeat(15));
@@ -1146,13 +1140,15 @@ mod tests {
         for attendu in [(false, false), (true, false), (true, true)] {
             assert!(vus.contains(&attendu), "{attendu:?} non couverte : {vus:?}");
         }
+        });
+        }
     }
 
     /// Texte exact de la note, et hauteur réservée suffisante à tous les DPI.
     #[test]
     fn note_lancer_au_demarrage() {
         assert_eq!(
-            TEXTE_NOTE_LANCER,
+            t("options.lancer_note"),
             "Si cette case est cochée, RustPiz démarrera automatiquement au démarrage de Windows. \
              Sinon, il faudra le lancer manuellement pour profiter de ses avantages."
         );
@@ -1162,8 +1158,8 @@ mod tests {
                 let d = disposition(&m, "");
                 let els = elements(Section::Options, d.page, dpi, &m, &ctx(""), d.densite);
                 let note = els.iter().find(|e| e.id == ID_NOTE_LANCER).expect("note");
-                assert_eq!(note.texte, TEXTE_NOTE_LANCER);
-                let requise = m.hauteur(TEXTE_NOTE_LANCER, note.rect.largeur() - echelle(4, dpi));
+                assert_eq!(note.texte, t("options.lancer_note"));
+                let requise = m.hauteur(&t("options.lancer_note"), note.rect.largeur() - echelle(4, dpi));
                 assert!(note.rect.hauteur() >= requise && d.page.englobe(&note.rect), "{dpi} {car}");
             }
         }
@@ -1213,6 +1209,8 @@ mod tests {
     /// dans la page fixe, soit atteignable par défilement de la page seule.
     #[test]
     fn petits_ecrans() {
+        for langue in ["fr", "en"] {
+        avec_langue(langue, || {
         for car in [6.0f32, 7.0] {
             for ec in ecrans() {
                 let m = Estimation { dpi: ec.dpi, car };
@@ -1299,6 +1297,8 @@ mod tests {
             assert_eq!(d.densite, Densite::Compacte, "{}", ec.nom);
             assert!(d.defilement.is_some(), "{}", ec.nom);
         }
+        });
+        }
     }
 
     /// Effets perso (v0.9.0) : boutons sous la liste, dans l'ordre, sans
@@ -1306,6 +1306,8 @@ mod tests {
     /// en dessous ; la section n'agrandit pas la fenêtre nominale.
     #[test]
     fn boutons_effets_perso() {
+        for langue in ["fr", "en"] {
+        avec_langue(langue, || {
         for dpi in DPIS {
             for car in [6.0f32, 7.0, 8.0] {
                 let m = Estimation { dpi, car };
@@ -1318,16 +1320,16 @@ mod tests {
                     let r = |id| els.iter().find(|e| e.id == id).map(|e| e.rect).expect("élément");
                     let liste = r(ID_CB_EFFET);
                     let boutons: Vec<Rect> = BOUTONS_EFFETS.iter().map(|id| r(*id)).collect();
-                    for (b, texte) in boutons.iter().zip(TEXTES_BOUTONS_EFFETS) {
+                    for (b, texte) in boutons.iter().zip(CLES_BOUTONS_EFFETS.map(t)) {
                         assert!(b.haut >= liste.bas, "{dpi} {car}");
-                        assert!(b.largeur() >= m.largeur(texte) + echelle(16, dpi), "{dpi} {car}");
+                        assert!(b.largeur() >= m.largeur(&texte) + echelle(16, dpi), "{dpi} {car}");
                         assert!(virt.englobe(b));
                     }
                     assert!(!boutons[0].intersecte(&boutons[1]));
                     let note = r(ID_NOTE_EFFETS_PERSO);
                     assert!(note.haut >= boutons.iter().map(|b| b.bas).max().unwrap_or(0));
                     assert!(r(ID_ETAT_EFFETS).haut >= note.bas);
-                    let requise = m.hauteur(TEXTE_NOTE_EFFETS_PERSO, note.largeur() - echelle(4, dpi));
+                    let requise = m.hauteur(&t("effets.note"), note.largeur() - echelle(4, dpi));
                     assert!(note.hauteur() >= requise, "{dpi} {car}");
                 }
             }
@@ -1342,16 +1344,20 @@ mod tests {
         assert_eq!(boutons[0].rect.gauche, d.page.gauche);
         let h = hauteur_section(Section::Effets, d.page, 96, &m, &ctx(ETAT_EFFETS_LONG), d.densite);
         assert!(h <= d.page.hauteur(), "{h} > {}", d.page.hauteur());
-        assert!(TEXTE_NOTE_EFFETS_PERSO.contains("dépôt GitHub") && TEXTE_NOTE_EFFETS_PERSO.contains("dossier docs"));
-        assert!(TEXTE_NOTE_EFFETS_PERSO.contains("glisser"));
+        let note = t("effets.note");
+        assert!(note.contains("GitHub") && note.contains("docs"));
         // Aucun chemin local trompeur (la doc n'est pas livrée avec l'exe).
-        assert!(!TEXTE_NOTE_EFFETS_PERSO.contains(".md") && !TEXTE_NOTE_EFFETS_PERSO.contains('/'));
+        assert!(!note.contains(".md") && !note.contains('/'));
+        });
+        }
     }
 
     /// Sélecteur de couleur (v0.8.3) : tailles fixes au DPI, alignements,
     /// boutons entiers, rien hors de la page, à tous les DPI et densités.
     #[test]
     fn selecteur_de_couleur() {
+        for langue in ["fr", "en"] {
+        avec_langue(langue, || {
         for dpi in DPIS {
             for car in [6.0f32, 7.0, 8.0] {
                 let m = Estimation { dpi, car };
@@ -1403,5 +1409,7 @@ mod tests {
         // La section Options n'agrandit pas la fenêtre nominale.
         let h = hauteur_section(Section::Options, d.page, 96, &m, &ctx(""), d.densite);
         assert!(h <= d.page.hauteur(), "{h} > {}", d.page.hauteur());
+        });
+        }
     }
 }

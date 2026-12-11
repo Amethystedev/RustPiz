@@ -218,7 +218,7 @@ unsafe fn peindre(hwnd: HWND, hdc: windows::Win32::Graphics::Gdi::HDC) {
             p.texte_secondaire
         };
         icone(tampon.hdc, s.icone(), d.zone_icone(s), couleur);
-        ecrire(tampon.hdc, s.libelle(), d.zone_libelle(s), couleur, f.normale.h, UNE_LIGNE);
+        ecrire(tampon.hdc, &s.libelle(), d.zone_libelle(s), couleur, f.normale.h, UNE_LIGNE);
         if choisie && focus {
             anneau(tampon.hdc, r, px(4), px(2).max(2), CouleurA::opaque(p.focus));
         }

@@ -1,0 +1,2 @@
+# Fins de ligne LF : RustPiz compare les fichiers de langue par empreinte.
+langues/*.json text eol=lf

@@ -15,6 +15,7 @@
 //! - en cas de doute (lecture impossible), une erreur est renvoyée : jamais
 //!   de supposition destructive.
 
+use crate::traduction::tv;
 use std::fmt;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -158,12 +159,10 @@ impl fmt::Display for ErreurFichier {
                 "{} n'est pas la copie vérifiée après le remplacement",
                 chemin_cible()
             ),
-            ErreurFichier::CibleLectureSeule(r) => write!(
-                f,
-                "{} est en lecture seule et cet attribut n'a pas été retiré ({r}) ; retirez \
-                 l'attribut « Lecture seule » de ce fichier (Propriétés) puis réessayez",
-                chemin_cible()
-            ),
+            ErreurFichier::CibleLectureSeule(r) => f.write_str(&tv(
+                "install.lecture_seule",
+                &[("cible", &chemin_cible()), ("raison", &r.to_string())],
+            )),
             ErreurFichier::Refus(r) => write!(f, "suppression refusée : {r}"),
             ErreurFichier::NonConforme(r) => f.write_str(r),
         }

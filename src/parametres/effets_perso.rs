@@ -19,7 +19,7 @@ use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 
-use windows::core::{w, PCWSTR, PWSTR};
+use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::{HWND, RPC_E_CHANGED_MODE};
 use windows::Win32::System::Com::{
     CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
@@ -42,11 +42,10 @@ use super::sections::Section;
 use super::{choisir_section, large, EFFET_CHOISI, IMPORT_EN_COURS};
 use crate::animations::perso::{self, IdPerso};
 use crate::logging;
+use crate::traduction::{t, tv};
 
 /// Taille du tampon du chemin de la boîte « Ouvrir » (caractères UTF-16).
 const TAMPON_CHEMIN: usize = 32_768;
-/// Titre des boîtes de message.
-const TITRE: PCWSTR = w!("RustPiz — Effets perso");
 /// Effet sélectionné après la suppression de l'effet choisi (repli de
 /// l'exécution pour un effet perso introuvable).
 const EFFET_APRES_SUPPRESSION: &str = "fondu";
@@ -79,7 +78,8 @@ unsafe fn boite(hwnd: HWND, texte: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_
     } else {
         None
     };
-    MessageBoxW(parent, PCWSTR(texte.as_ptr()), TITRE, style)
+    let titre = large(&t("import.titre_boite"));
+    MessageBoxW(parent, PCWSTR(texte.as_ptr()), PCWSTR(titre.as_ptr()), style)
 }
 
 /// Vrai si la fenêtre de paramètres existe toujours.
@@ -125,7 +125,8 @@ pub(super) unsafe fn importer_par_dialogue(hwnd: HWND) {
 unsafe fn choisir_fichier(hwnd: HWND) -> Option<PathBuf> {
     let mut tampon = vec![0u16; TAMPON_CHEMIN];
     // `large` ajoute le NUL final : la liste se termine par deux NUL.
-    let filtre = large("Effets RustPiz (*.rpfx)\0*.rpfx\0");
+    let filtre = large(&format!("{}\0*.rpfx\0", t("import.filtre")));
+    let titre = large(&t("import.titre_ouvrir"));
     let mut ofn = OPENFILENAMEW {
         lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
         hwndOwner: hwnd,
@@ -133,7 +134,7 @@ unsafe fn choisir_fichier(hwnd: HWND) -> Option<PathBuf> {
         nFilterIndex: 1,
         lpstrFile: PWSTR(tampon.as_mut_ptr()),
         nMaxFile: TAMPON_CHEMIN as u32,
-        lpstrTitle: w!("Importer un effet RustPiz"),
+        lpstrTitle: PCWSTR(titre.as_ptr()),
         Flags: OFN_FILEMUSTEXIST
             | OFN_PATHMUSTEXIST
             | OFN_NOCHANGEDIR
@@ -189,7 +190,7 @@ pub(super) unsafe fn sur_depot(hwnd: HWND, depot: HDROP) {
         _ => {
             boite(
                 hwnd,
-                "Déposez un seul fichier .rpfx sur cette fenêtre pour importer un effet.",
+                &t("import.un_seul"),
                 MB_OK | MB_ICONINFORMATION,
             );
         }
@@ -227,7 +228,7 @@ unsafe fn importer(hwnd: HWND, chemin: &Path) {
             // Motif déjà journalisé par `preparer_import`.
             boite(
                 hwnd,
-                &format!("Effet non importé — {e}."),
+                &tv("import.echec", &[("erreur", &e.message_traduit())]),
                 MB_OK | MB_ICONWARNING,
             );
             return;
@@ -241,20 +242,23 @@ unsafe fn importer(hwnd: HWND, chemin: &Path) {
             selectionner(hwnd, &id.nom_config());
             boite(
                 hwnd,
-                &format!(
-                    "L'effet « {nom} » ({}, version {version}) est déjà installé à l'identique : il \
-                     est sélectionné dans la liste.",
-                    id.nom_config()
+                &tv(
+                    "import.identique",
+                    &[("nom", &nom), ("id", &id.nom_config()), ("version", &version.to_string())],
                 ),
                 MB_OK | MB_ICONINFORMATION,
             );
             return;
         }
         Some((ancienne, false)) => {
-            let question = format!(
-                "Un effet « {} » est déjà installé en version {ancienne}.\n\nLe remplacer par « {nom} » \
-                 version {version} ?",
-                id.nom_config()
+            let question = tv(
+                "import.remplacer",
+                &[
+                    ("id", &id.nom_config()),
+                    ("ancienne", &ancienne.to_string()),
+                    ("nom", &nom),
+                    ("version", &version.to_string()),
+                ],
             );
             if boite(hwnd, &question, MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES {
                 logging::info(&format!(
@@ -276,14 +280,19 @@ unsafe fn importer(hwnd: HWND, chemin: &Path) {
     match perso::installer(prepare) {
         Ok(resume) => {
             selectionner(hwnd, &resume.id.nom_config());
+            let importe = tv(
+                if avec_shader { "import.reussi_shader" } else { "import.reussi" },
+                &[
+                    ("nom", &nom),
+                    ("id", &resume.id.nom_config()),
+                    ("version", &version.to_string()),
+                    ("auteur", &auteur),
+                    ("licence", &licence),
+                ],
+            );
             boite(
                 hwnd,
-                &format!(
-                    "Effet « {nom} » ({}, version {version}, auteur : {auteur}, licence : {licence}{}) \
-                     importé.{description}\n\nCliquez Tester ou Valider pour l'utiliser.",
-                    resume.id.nom_config(),
-                    if avec_shader { ", avec shader" } else { "" }
-                ),
+                &format!("{importe}{description}\n\n{}", t("import.utiliser")),
                 MB_OK | MB_ICONINFORMATION,
             );
         }
@@ -297,7 +306,7 @@ unsafe fn importer(hwnd: HWND, chemin: &Path) {
             }
             boite(
                 hwnd,
-                &format!("Effet non importé — {e}."),
+                &tv("import.echec", &[("erreur", &e.message_traduit())]),
                 MB_OK | MB_ICONWARNING,
             );
         }
@@ -314,8 +323,7 @@ pub(super) unsafe fn supprimer_selection(hwnd: HWND) {
     let Some(id) = selection.as_deref().and_then(IdPerso::depuis_nom_config) else {
         boite(
             hwnd,
-            "Sélectionnez d'abord un effet perso (marqué « (perso) ») dans la liste : les effets \
-             intégrés ne peuvent pas être supprimés.",
+            &t("import.choisir_perso"),
             MB_OK | MB_ICONINFORMATION,
         );
         return;
@@ -323,20 +331,14 @@ pub(super) unsafe fn supprimer_selection(hwnd: HWND) {
     let Some(effet) = perso::trouver(&id) else {
         boite(
             hwnd,
-            &format!(
-                "L'effet {} n'est pas installé : rien à supprimer.",
-                id.nom_config()
-            ),
+            &tv("import.pas_installe", &[("id", &id.nom_config())]),
             MB_OK | MB_ICONINFORMATION,
         );
         return;
     };
-    let question = format!(
-        "Supprimer l'effet « {} » ({}) ?\n\nLe fichier {} sera supprimé du dossier des effets. Tant \
-         qu'un autre effet n'est pas validé, les fenêtres utiliseront « Fondu ».",
-        effet.nom(),
-        id.nom_config(),
-        id.nom_fichier()
+    let question = tv(
+        "import.confirmer_suppression",
+        &[("nom", effet.nom()), ("id", &id.nom_config()), ("fichier", &id.nom_fichier())],
     );
     drop(effet);
     if boite(hwnd, &question, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES {
@@ -347,7 +349,7 @@ pub(super) unsafe fn supprimer_selection(hwnd: HWND) {
             selectionner(hwnd, EFFET_APRES_SUPPRESSION);
             boite(
                 hwnd,
-                "Effet supprimé. Valider pour enregistrer le nouveau choix.",
+                &t("import.supprime"),
                 MB_OK | MB_ICONINFORMATION,
             );
         }
@@ -357,7 +359,7 @@ pub(super) unsafe fn supprimer_selection(hwnd: HWND) {
             }
             boite(
                 hwnd,
-                &format!("Effet non supprimé — {e}."),
+                &tv("import.non_supprime", &[("erreur", &e.message_traduit())]),
                 MB_OK | MB_ICONWARNING,
             );
         }

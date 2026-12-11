@@ -68,6 +68,7 @@ use super::roue::{
     EtatSelecteur, Touche,
 };
 use super::vectoriel::{pt, CouleurA, Forme, Toile};
+use crate::traduction::{t, tv};
 use crate::accent::{formater_hex, parser_hex, Ajout, Favoris, Tsv, MAX_FAVORIS};
 use crate::apparence::{accent_defaut, noir_ou_blanc, Couleur, Theme, BLANC, NOIR};
 
@@ -80,13 +81,6 @@ const SOUS_CLASSE_HEX: usize = 0x5250_0004;
 
 /// Longueur maximale saisie dans le champ hexadécimal (espaces tolérés).
 const LONGUEUR_HEX_MAX: usize = 16;
-
-/// Messages de la ligne d'état.
-const MESSAGE_HEX_INVALIDE: &str =
-    "Code couleur invalide : saisissez #RRGGBB ou #RGB (chiffres 0 à 9, lettres A à F).";
-const MESSAGE_DEJA_FAVORI: &str = "Cette couleur est déjà dans les favoris.";
-const MESSAGE_PAS_FAVORI: &str =
-    "La couleur choisie n'est pas dans les favoris : cliquez d'abord sur le favori à retirer.";
 
 thread_local! {
     /// Choix en cours (`None` : sélecteur non construit).
@@ -260,7 +254,7 @@ unsafe fn confirmer_hex(parent: HWND) {
             }
         }
         None if texte.trim().is_empty() => {}
-        None => afficher_message(parent, MESSAGE_HEX_INVALIDE),
+        None => afficher_message(parent, &t("couleur.hex_invalide")),
     }
     ecrire_hex(parent, etat().couleur);
 }
@@ -368,16 +362,16 @@ pub(super) unsafe fn commande(parent: HWND, id: i32) {
                     effacer_message(parent);
                     invalider_controles(parent);
                 }
-                Ajout::DejaPresente => afficher_message(parent, MESSAGE_DEJA_FAVORI),
+                Ajout::DejaPresente => afficher_message(parent, &t("couleur.deja_favori")),
                 Ajout::Plein => afficher_message(
                     parent,
-                    &format!("{MAX_FAVORIS} favoris au plus : retirez-en un avant d'en ajouter."),
+                    &tv("couleur.plein", &[("nombre", &MAX_FAVORIS.to_string())]),
                 ),
             }
         }
         ID_BT_FAVORI_RETIRER => match FAVORIS.with(|f| f.get()).position(e.couleur) {
             Some(i) => retirer_favori(parent, i),
-            None => afficher_message(parent, MESSAGE_PAS_FAVORI),
+            None => afficher_message(parent, &t("couleur.pas_favori")),
         },
         ID_BT_ACCENT_DEFAUT => {
             effacer_message(parent);
@@ -648,7 +642,7 @@ unsafe fn peindre_apercu(hdc: HDC, l: i32, h: i32, e: EtatSelecteur) {
     let pastille = Rect::new(0, haut, cote, haut + cote);
     arrondi(hdc, pastille, px(4), CouleurA::opaque(e.couleur));
     anneau(hdc, pastille, px(4), trait_fin(), CouleurA::opaque(p.bord));
-    let texte = if e.par_defaut { "Couleur du thème" } else { "Couleur personnalisée" };
+    let texte = &t(if e.par_defaut { "couleur.theme" } else { "couleur.perso" });
     let zone = Rect::new(cote + px(10), 0, l, h);
     ecrire(hdc, texte, zone, p.texte_secondaire, super::dessin::polices().normale.h, UNE_LIGNE);
 }

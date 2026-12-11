@@ -40,7 +40,7 @@ pub const EXPLORATEURS: [&str; 2] = ["explorer.exe", "arke.exe"];
 /// Texte affiché dans le tableau pour un exécutable de la liste.
 pub fn libelle(nom: &str) -> String {
     match nom {
-        "explorer.exe" => "Explorateur Windows (explorer.exe)".to_string(),
+        "explorer.exe" => crate::traduction::t("logiciels.explorateur"),
         "arke.exe" => "Arke (arke.exe)".to_string(),
         _ => nom.to_string(),
     }

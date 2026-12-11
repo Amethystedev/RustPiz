@@ -4,7 +4,7 @@
 //! Utilisables depuis n'importe quel fil.
 
 use windows::Win32::Security::Cryptography::{
-    BCryptGenRandom, BCryptHash, BCRYPT_SHA256_ALG_HANDLE, BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+    BCryptGenRandom, BCryptHash, BCRYPT_SHA1_ALG_HANDLE, BCRYPT_SHA256_ALG_HANDLE, BCRYPT_USE_SYSTEM_PREFERRED_RNG,
 };
 
 /// Taille maximale hachée en un appel (`BCryptHash` prend une longueur sur
@@ -23,6 +23,22 @@ pub fn sha256(donnees: &[u8]) -> Result<[u8; 32], String> {
     // transmet les longueurs exactes (32 octets = taille d'un SHA-256) ;
     // pas de secret (HMAC désactivé).
     let statut = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, donnees, &mut sortie) };
+    if statut.is_ok() {
+        Ok(sortie)
+    } else {
+        Err(format!("BCryptHash a échoué (NTSTATUS {:#010x})", statut.0 as u32))
+    }
+}
+
+/// SHA-1 de `donnees` : seulement pour comparer les SHA de blob git des
+/// fichiers de langue.
+pub fn sha1(donnees: &[u8]) -> Result<[u8; 20], String> {
+    if donnees.len() > TAILLE_MAX {
+        return Err(format!("{} octets : trop grand pour BCryptHash", donnees.len()));
+    }
+    let mut sortie = [0u8; 20];
+    // SÛRETÉ : comme `sha256` (sortie de 20 octets = taille d'un SHA-1).
+    let statut = unsafe { BCryptHash(BCRYPT_SHA1_ALG_HANDLE, None, donnees, &mut sortie) };
     if statut.is_ok() {
         Ok(sortie)
     } else {

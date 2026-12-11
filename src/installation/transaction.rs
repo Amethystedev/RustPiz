@@ -25,6 +25,7 @@
 //! - jamais de rétrogradation : une cible portant un VERSIONINFO RustPiz plus
 //!   récent que la release n'est pas remplacée.
 
+use crate::traduction::{t, tv};
 use std::fmt;
 
 use super::decision::tronquer_utf16;
@@ -88,13 +89,13 @@ impl ActionRetour {
         matches!(self, ActionRetour::SupprimerEchec | ActionRetour::SupprimerTemporaire)
     }
 
-    pub fn description(self) -> &'static str {
+    pub fn description(self) -> String {
         match self {
-            ActionRetour::TuerEnfant => "arrêt de la nouvelle instance",
-            ActionRetour::RenommerCibleEnEchec => r"renommage de C:\scripts\RustPiz.exe en RustPiz.exe.echec",
-            ActionRetour::RestaurerPrecedent => r"renommage de C:\scripts\RustPiz.exe.precedent en RustPiz.exe",
-            ActionRetour::SupprimerEchec => r"suppression de C:\scripts\RustPiz.exe.echec",
-            ActionRetour::SupprimerTemporaire => r"suppression de C:\scripts\RustPiz.exe.maj.tmp",
+            ActionRetour::TuerEnfant => t("maj.retour_arreter"),
+            ActionRetour::RenommerCibleEnEchec => t("maj.retour_echec"),
+            ActionRetour::RestaurerPrecedent => t("maj.retour_precedent"),
+            ActionRetour::SupprimerEchec => t("maj.retour_suppr_echec"),
+            ActionRetour::SupprimerTemporaire => t("maj.retour_suppr_tmp"),
         }
     }
 }
@@ -285,21 +286,15 @@ pub fn issue_poignee(p: PoigneeMain, s: EtatSession) -> IssuePoignee {
 /// Texte de la boîte affichée quand le retour arrière a échoué : état exact
 /// et manipulation manuelle (rien n'a été supprimé sur ce chemin).
 pub fn message_retour_echoue(echec: ActionRetour, detail: &str, abandonnees: &[ActionRetour]) -> String {
-    let mut texte = format!(
-        "La mise à jour a échoué et son annulation n'a pas pu être terminée.\n\n\
-         Étape en échec : {}.\nDétail : {}\n\n\
-         Par sécurité, aucun fichier n'a été supprimé.",
-        echec.description(),
-        detail.trim()
-    );
+    let mut texte = tv("maj.annulation_echouee", &[("etape", &echec.description()), ("detail", detail.trim())]);
     let restantes: Vec<&ActionRetour> = std::iter::once(&echec).chain(abandonnees).filter(|a| !a.est_suppression()).collect();
     if !restantes.is_empty() {
-        texte.push_str("\n\nÀ faire à la main, RustPiz fermé, dans C:\\scripts :");
+        texte.push_str(&t("maj.a_la_main"));
         for a in restantes {
             texte.push_str(&format!("\n• {}", a.description()));
         }
     }
-    texte.push_str("\n\nRustPiz continue de fonctionner. Détails dans journal.log.");
+    texte.push_str(&t("maj.continue"));
     texte
 }
 
@@ -634,14 +629,9 @@ pub fn nom_mise_de_cote(r: Residu, alea: &[u8; 8]) -> String {
 /// Détail d'abandon : résidu impossible à mettre de côté, avec la
 /// manipulation exacte.
 pub fn detail_mise_de_cote_impossible(r: Residu, raison: &str, erreur: &str) -> String {
-    format!(
-        "fichier inattendu « {} » ({raison}) : il n'a pas pu être mis de côté ({}). Pour débloquer la mise à \
-         jour : quittez RustPiz, puis dans C:\\scripts renommez « {} » (par exemple en « {}.ancien ») ou \
-         déplacez-le hors de C:\\scripts (ne le supprimez que si vous n'en avez plus besoin), et relancez RustPiz",
-        r.chemin(),
-        erreur.trim(),
-        r.nom(),
-        r.nom()
+    tv(
+        "maj.mise_de_cote",
+        &[("chemin", &r.chemin()), ("raison", raison), ("erreur", erreur.trim()), ("nom", r.nom())],
     )
 }
 
@@ -704,11 +694,11 @@ pub fn relance_apres_restauration(mode: Mode, retour_reussi: bool) -> Option<Cib
 }
 
 /// Raison lisible d'un échec de la poignée de main.
-pub fn raison_poignee(p: PoigneeMain) -> &'static str {
+pub fn raison_poignee(p: PoigneeMain) -> String {
     match p {
-        PoigneeMain::EchecSortie => "elle s'est arrêtée sans confirmer son démarrage",
-        PoigneeMain::EchecDelai => "elle n'a pas confirmé son démarrage dans les 30 secondes",
-        PoigneeMain::Attendre | PoigneeMain::Confirmee => "aucune",
+        PoigneeMain::EchecSortie => t("maj.raison_arretee"),
+        PoigneeMain::EchecDelai => t("maj.raison_delai"),
+        PoigneeMain::Attendre | PoigneeMain::Confirmee => "aucune".to_string(),
     }
 }
 
@@ -723,23 +713,15 @@ pub fn message_echec_installation(
     fichiers_touches: &[String],
 ) -> String {
     let etat = if fichiers_touches.is_empty() {
-        format!("Rien n'a été modifié : RustPiz v{de} continue de fonctionner normalement.")
+        tv("maj.rien_modifie", &[("de", &de.to_string())])
     } else {
-        let mut t = format!(
-            "RustPiz v{de} est resté en place et continue de fonctionner normalement. Fichiers de \
-             C:\\scripts concernés :"
-        );
+        let mut t = tv("maj.reste_en_place", &[("de", &de.to_string())]);
         for f in fichiers_touches {
             t.push_str(&format!("\n• {f}"));
         }
         t
     };
-    format!(
-        "La mise à jour vers RustPiz v{vers} n'a pas pu être installée.\n\n\
-         Étape : {etape}.\nDétail : {}\n\n{etat}\n\nLa mise à jour sera reproposée au prochain démarrage. \
-         Détails dans journal.log.",
-        detail.trim()
-    )
+    tv("maj.echec_installation", &[("vers", &vers.to_string()), ("etape", etape), ("detail", detail.trim()), ("etat", &etat)])
 }
 
 /// Sort de `RustPiz.exe.echec` à la fin du retour arrière.
@@ -756,29 +738,19 @@ pub enum SortEchec {
 /// Boîte : la nouvelle instance n'a pas démarré (retour arrière réussi).
 pub fn message_echec_demarrage(de: Version, vers: Version, raison: &str, echec: SortEchec) -> String {
     let sort = match echec {
-        SortEchec::Supprime => "Elle a été retirée".to_string(),
-        SortEchec::Conserve => format!(
-            "Elle a été écartée sous le nom {} (non supprimé : nettoyé à un prochain démarrage si possible)",
-            Residu::Echec.chemin()
-        ),
-        SortEchec::NonRetrouve => format!(
-            "Elle a été écartée, mais {} n'a pas été retrouvé au moment de le supprimer",
-            Residu::Echec.chemin()
-        ),
+        SortEchec::Supprime => t("maj.sort_retiree").to_string(),
+        SortEchec::Conserve => tv("maj.sort_conservee", &[("chemin", &Residu::Echec.chemin())]),
+        SortEchec::NonRetrouve => tv("maj.sort_non_retrouvee", &[("chemin", &Residu::Echec.chemin())]),
     };
-    format!(
-        "La nouvelle version RustPiz v{vers} n'a pas démarré correctement : {raison}.\n\n\
-         {sort} et RustPiz v{de} est conservé : il continue de fonctionner normalement. \
-         Détails dans journal.log."
-    )
+    tv("maj.echec_demarrage", &[("vers", &vers.to_string()), ("raison", raison), ("sort", &sort), ("de", &de.to_string())])
 }
 
 /// Notification de l'ancienne instance après l'événement 1.
 /// `mis_de_cote` : les préalables ont mis des fichiers de côté (`.conserve`).
 pub fn notification_redemarrage(vers: Version, mis_de_cote: bool) -> String {
-    let mut texte = format!("Redémarrage sur RustPiz v{vers}…");
+    let mut texte = tv("maj.redemarrage", &[("vers", &vers.to_string())]);
     if mis_de_cote {
-        texte.push_str("\nFichiers mis de côté (.conserve) dans C:\\scripts : voir journal.log.");
+        texte.push_str(&t("maj.mis_de_cote"));
     }
     tronquer_utf16(&texte, LIMITE_NOTIFICATION)
 }
@@ -789,19 +761,16 @@ const LIMITE_NOTIFICATION: usize = 255;
 /// Compte rendu de la nouvelle instance (notification de démarrage).
 /// `conserves` : fichiers anciens non supprimés (avec leur raison).
 pub fn notification_maj(de: Version, vers: Version, conserves: &[String]) -> String {
-    let mut texte = format!("RustPiz mis à jour : v{de} -> v{vers}.");
+    let mut texte = tv("maj.reussie", &[("de", &de.to_string()), ("vers", &vers.to_string())]);
     for c in conserves {
-        texte.push_str(&format!("\nConservé : {c}"));
+        texte.push_str(&tv("maj.conserve", &[("fichier", c)]));
     }
     tronquer_utf16(&texte, LIMITE_NOTIFICATION)
 }
 
 /// Boîte : résidu de nom fixe impossible à nettoyer avant le placement.
 pub fn detail_fichier_inattendu(chemin: &str, raison: &str) -> String {
-    format!(
-        "fichier inattendu « {chemin} » ({raison}). Déplacez-le ou supprimez-le vous-même, puis \
-         redémarrez RustPiz"
-    )
+    tv("maj.inattendu", &[("chemin", chemin), ("raison", raison)])
 }
 
 // Tampon de `FILE_RENAME_INFO` (x64) pour `SetFileInformationByHandle`.
@@ -1374,9 +1343,9 @@ mod tests {
         let m = message_echec_installation(V080, V081, "écriture", "x", &touches);
         assert!(!m.contains("Rien n'a été modifié") && m.contains("• RustPiz.exe.precedent mis de côté"));
         assert!(m.contains("v0.8.0 est resté en place"));
-        let m = message_echec_demarrage(V080, V081, raison_poignee(PoigneeMain::EchecDelai), SortEchec::Supprime);
+        let m = message_echec_demarrage(V080, V081, &raison_poignee(PoigneeMain::EchecDelai), SortEchec::Supprime);
         assert!(m.contains("30 secondes") && m.contains("v0.8.0 est conservé") && m.contains("Elle a été retirée"));
-        let m = message_echec_demarrage(V080, V081, raison_poignee(PoigneeMain::EchecSortie), SortEchec::Conserve);
+        let m = message_echec_demarrage(V080, V081, &raison_poignee(PoigneeMain::EchecSortie), SortEchec::Conserve);
         assert!(!m.contains("retirée") && m.contains(r"C:\scripts\RustPiz.exe.echec") && m.contains("v0.8.0 est conservé"));
         assert!(m.contains("écartée sous le nom"));
         let m = message_echec_demarrage(V080, V081, "x", SortEchec::NonRetrouve);

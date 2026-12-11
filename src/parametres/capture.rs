@@ -19,6 +19,7 @@ use super::controles::molette_vers_page;
 use super::ids::CHAMPS;
 use super::pages::{definir_texte_hwnd, message};
 use super::RACCOURCIS;
+use crate::traduction::{t};
 use crate::hotkey;
 use crate::touches::{self, Appui, Modificateurs};
 use crate::tray;
@@ -29,7 +30,9 @@ thread_local! {
 }
 
 /// Texte d'un champ en attente de combinaison.
-pub(super) const TEXTE_CAPTURE: &str = "Appuyez sur les touches…";
+pub(super) fn texte_capture() -> String {
+    t("capture.attente")
+}
 
 /// Index du champ dans `RACCOURCIS`.
 pub(super) fn index_champ(id: i32) -> Option<usize> {
@@ -99,7 +102,7 @@ pub(super) unsafe fn demarrer_capture(champ: HWND) {
     // Sans cela, la combinaison déjà enregistrée par l'application serait
     // interceptée par RegisterHotKey et n'arriverait jamais au champ.
     tray::suspendre_raccourcis();
-    definir_texte_hwnd(champ, TEXTE_CAPTURE);
+    definir_texte_hwnd(champ, &texte_capture());
 }
 
 /// Abandonne la capture de `champ` (Echap, Tab, perte de focus) en
@@ -114,7 +117,7 @@ pub(super) unsafe fn annuler_capture(champ: HWND) {
 pub(super) unsafe fn apercu_capture(champ: HWND) {
     let m = modificateurs_tenus();
     let texte = if m.aucun() {
-        TEXTE_CAPTURE.to_string()
+        texte_capture()
     } else {
         format!("{}…", m.prefixe())
     };
@@ -140,26 +143,25 @@ pub(super) unsafe fn traiter_touche(champ: HWND, vk: u32) {
             }
         }
         Appui::SansModificateur => {
-            definir_texte_hwnd(champ, TEXTE_CAPTURE);
+            definir_texte_hwnd(champ, &texte_capture());
             message(
                 parent,
-                "Une touche seule n'est admise que pour F1 à F24 : ajoutez Ctrl, Alt ou Win.",
+                &t("capture.touche_seule"),
             );
         }
         Appui::Inconnue => {
-            definir_texte_hwnd(champ, TEXTE_CAPTURE);
+            definir_texte_hwnd(champ, &texte_capture());
             message(
                 parent,
-                "Touche non prise en charge : lettres, chiffres, F1-F24, flèches, Espace, Tab, \
-                 Echap, Suppr, Insertion, Début, Fin, Page préc./suiv.",
+                &t("capture.non_geree"),
             );
         }
         Appui::Valide(texte) => {
             // Double vérification : le texte doit être accepté par l'analyse
             // utilisée à l'enregistrement des raccourcis globaux.
             if hotkey::analyser(&texte).is_none() {
-                definir_texte_hwnd(champ, TEXTE_CAPTURE);
-                message(parent, "Combinaison refusée.");
+                definir_texte_hwnd(champ, &texte_capture());
+                message(parent, &t("capture.refusee"));
                 return;
             }
             let Some(index) = index_champ(GetDlgCtrlID(champ)) else {

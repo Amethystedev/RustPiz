@@ -309,6 +309,24 @@ impl Session {
         lire_corps(&r.requete, TAILLE_MAX_JSON, None, arret, echeance)
     }
 
+    /// Corps d'un GET vers une adresse fixe (liste et fichiers de langue) :
+    /// seul 200 est accepté (aucune redirection suivie), au plus `max`
+    /// octets. Rien n'est journalisé ici.
+    pub fn obtenir_texte(
+        &self,
+        url: &UrlHttps,
+        max: usize,
+        arret: &AtomicBool,
+        echeance: Instant,
+    ) -> Result<Vec<u8>, ErreurHttp> {
+        // `Accept` de l'API, accepté aussi par raw.githubusercontent.com.
+        let r = self.requete(url.hote(), url.chemin(), ENTETES_API, arret, echeance)?;
+        if decision_api(r.statut).is_err() {
+            return Err(erreur_statut(&r));
+        }
+        lire_corps(&r.requete, max, None, arret, echeance)
+    }
+
     /// Télécharge exactement `taille` octets depuis `depart`, en suivant au
     /// plus 3 redirections revalidées contre [`HOTES_REDIRECTION`].
     pub fn telecharger(
