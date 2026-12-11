@@ -711,7 +711,9 @@ python3 -I outils/verifier_langues.py
 ```
 
 Ce contrôle vérifie que le JSON est valide, qu'aucune clé ne manque et que les
-variables sont les mêmes qu'en anglais. La traduction est ensuite relue avant d'être acceptée. Un petit drapeau accompagne le français,
+variables sont les mêmes qu'en anglais. Il est relancé
+automatiquement sur chaque demande de fusion. La traduction est ensuite relue
+avant d'être acceptée. Un petit drapeau accompagne le français,
 l'anglais, l'allemand, l'espagnol, l'italien, le néerlandais, le polonais et le
 portugais ; les autres langues s'affichent sans drapeau.
 
